@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 仅 debug 构建需要网络用于热重载/热更新；release 不含此权限，保持纯离线 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+</manifest>

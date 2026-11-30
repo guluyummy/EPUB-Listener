@@ -1,0 +1,919 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:just_audio/just_audio.dart';
+
+import '../utils/wav_util.dart';
+
+import '../models/book.dart';
+import '../models/playback_progress.dart';
+import '../models/sentence_unit.dart';
+import '../models/tts_api_config.dart';
+import 'audio_chapter_cache_helper.dart';
+import 'audio_perf_tracker.dart';
+import 'chapter_cache_manager.dart';
+import 'chapter_navigation_service.dart';
+import 'sentence_audio_preparer.dart';
+import 'dual_player_controller.dart';
+import 'online_tts_service.dart';
+import 'playback_progress_coordinator.dart';
+import 'sentence_queue.dart';
+import 'sleep_timer_controller.dart';
+import 'tts_isolate_service.dart';
+import 'wav_cache_coordinator.dart';
+
+export 'audio_perf_tracker.dart' show TtsPerfStats;
+export 'chapter_cache_manager.dart' show ChapterCacheState;
+export 'sleep_timer_controller.dart' show SleepTimerState;
+
+/// 听书音频处理器：整合 just_audio 播放、连播队列与音频控制。
+class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
+  BookAudioHandler({
+    required TtsIsolateService ttsService,
+    OnlineTtsService? onlineTtsService,
+    AudioPlayer? player,
+    AudioPlayer? standbyPlayer,
+  })  : _tts = ttsService,
+        _onlineTts = onlineTtsService ?? OnlineTtsService() {
+    _sleepTimer = SleepTimerController(onTimeout: pause);
+    _players = DualPlayerController(
+      player: player,
+      standbyPlayer: standbyPlayer,
+      onActivePlayerState: _handlePlayerState,
+      onActiveDuration: _handleDuration,
+    );
+    _audioPreparer = SentenceAudioPreparer(players: _players, cache: _wavCache);
+    _tts.onPerfSample = _recordPerfSample;
+    _players.bind();
+    _bindIosAudioSessionChannel();
+  }
+
+  static const MethodChannel _iosSessionChannel =
+      MethodChannel('com.epub_listener/audio_session');
+  bool _wasPlayingBeforeInterruption = false;
+
+  void _bindIosAudioSessionChannel() {
+    if (kIsWeb || !Platform.isIOS) return;
+    try {
+      _iosSessionChannel.setMethodCallHandler((MethodCall call) async {
+        switch (call.method) {
+          case 'onInterruptionBegan':
+            _wasPlayingBeforeInterruption = isPlaying;
+            if (isPlaying) await pause();
+            break;
+          case 'onInterruptionEnded':
+            final bool shouldResume =
+                (call.arguments as Map?)?['shouldResume'] == true;
+            if (_wasPlayingBeforeInterruption &&
+                shouldResume &&
+                _book != null) {
+              _wasPlayingBeforeInterruption = false;
+              await play();
+            } else {
+              _wasPlayingBeforeInterruption = false;
+            }
+            break;
+          case 'onRouteOldDeviceUnavailable':
+            if (isPlaying) await pause();
+            break;
+        }
+      });
+    } catch (_) {
+      // 单元测试环境未绑定 FlutterBinaryMessenger 时忽略。
+    }
+  }
+
+  void _recordPerfSample(int chars, int durationMs) {
+    final TtsPerfStats? sample =
+        AudioPerfTracker.buildSample(chars, durationMs);
+    if (sample != null) perfStatsNotifier.value = sample;
+  }
+
+  final TtsIsolateService _tts;
+  final OnlineTtsService _onlineTts;
+  late final DualPlayerController _players;
+  late final SentenceAudioPreparer _audioPreparer;
+  final ChapterNavigationService _chapterNavigation =
+      const ChapterNavigationService();
+  bool _disposed = false;
+  final PlaybackProgressCoordinator _progressCoordinator =
+      PlaybackProgressCoordinator();
+  final WavCacheCoordinator _wavCache = WavCacheCoordinator();
+  final ChapterCacheManager _cacheManager = ChapterCacheManager();
+  final SentenceQueue _queue = SentenceQueue();
+  late final SleepTimerController _sleepTimer;
+
+  TtsApiConfig _apiConfig = const TtsApiConfig();
+
+  // ---------- 供 UI 订阅的状态 ----------
+  final ValueNotifier<int> currentSentenceIndexNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> chapterIndexNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<double> speedNotifier = ValueNotifier<double>(1.0);
+  final ValueNotifier<bool> playingNotifier = ValueNotifier<bool>(false);
+  final ValueNotifier<Book?> activeBookNotifier = ValueNotifier<Book?>(null);
+  final ValueNotifier<TtsPerfStats?> perfStatsNotifier =
+      ValueNotifier<TtsPerfStats?>(null);
+  final ValueNotifier<String?> lastErrorNotifier = ValueNotifier<String?>(null);
+  ValueNotifier<ChapterCacheState> get chapterCacheNotifier =>
+      _cacheManager.notifier;
+  ValueNotifier<SleepTimerState> get sleepTimerNotifier => _sleepTimer.notifier;
+
+  int get currentSentenceIndex => currentSentenceIndexNotifier.value;
+  int get currentChapterIndex => chapterIndexNotifier.value;
+  double get speed => speedNotifier.value;
+  bool get isPlaying => playingNotifier.value;
+  int get speakerId => _speakerId;
+  int get sentenceCount => _sentences.length;
+  Book? get activeBook => _book;
+
+  // ---------- 播放上下文 ----------
+  Book? _book;
+  List<SentenceUnit> _sentences = const <SentenceUnit>[];
+  int _speakerId = KokoroModelConfig.defaultSpeakerId;
+  bool _isForegroundPrefetching = false;
+  bool _appInBackground = false;
+
+  /// 更新 App 前后台状态（Matcha 与在线引擎均支持后台连续合成与播放）。
+  void setAppInBackground(bool inBackground) {
+    if (_appInBackground == inBackground) return;
+    _appInBackground = inBackground;
+    debugPrint('[Audio] App 生命周期变更: inBackground=$inBackground');
+  }
+
+  int get _currentIndex => _queue.sentenceIndex;
+  int get _chapterIndex => _queue.chapterIndex;
+  int get _epoch => _queue.epoch;
+  bool get _shouldAutoAdvance => _queue.shouldAutoAdvance;
+  set _shouldAutoAdvance(bool value) => _queue.shouldAutoAdvance = value;
+  bool get _isCompleting => _queue.isCompleting;
+  set _isCompleting(bool value) => _queue.isCompleting = value;
+
+  Future<List<String>> Function(Book book, int chapterIndex)? _chapterLoader;
+  AudioDenoiseLevel _denoiseLevel = AudioDenoiseLevel.light;
+
+  // ============================================================
+  // 初始化与状态配置
+  // ============================================================
+
+  /// 设置音频去噪档位，新合成的句子立即生效。
+  void setDenoiseLevel(AudioDenoiseLevel level) {
+    _denoiseLevel = level;
+  }
+
+  /// 注入章节加载器（避免 services 层反向依赖 models 层）。
+  void setChapterLoader(
+    Future<List<String>> Function(Book book, int chapterIndex) loader,
+  ) {
+    _chapterLoader = loader;
+  }
+
+  /// 更新在线 TTS 配置（切换本地/API 或参数变化时使缓存失效）。
+  void updateApiConfig(TtsApiConfig config) {
+    final bool modeChanged = _apiConfig.mode != config.mode;
+    _apiConfig = config;
+    _queue.bumpEpoch();
+    _cancelPrefetch();
+    _wavCache.clearMemory();
+    _resetCacheState();
+    if (modeChanged) {
+      _book = null;
+      activeBookNotifier.value = null;
+      unawaited(stop());
+    }
+  }
+
+  bool get _isTtsAvailable =>
+      _apiConfig.isApiMode ? _apiConfig.isApiReady : _tts.isInitialized;
+
+  /// 加载一本书并开始播放指定章节/句子。
+  Future<void> loadBook({
+    required Book book,
+    required List<String> sentences,
+    required int chapterIndex,
+    required int sentenceIndex,
+    required PlaybackProgress? resume,
+  }) async {
+    _book = book;
+    activeBookNotifier.value = book;
+    _speakerId = resume?.speakerId ?? _speakerId;
+    final double targetSpeed = resume?.speed ?? speedNotifier.value;
+    final int newEpoch = await _activateChapter(
+      chapterIndex: chapterIndex,
+      sentences: sentences,
+      sentenceIndex: sentenceIndex,
+      speedOverride: targetSpeed,
+    );
+    debugPrint(
+      '[Audio] 加载书籍: ${book.title} 章$chapterIndex 句$sentenceIndex epoch=$newEpoch',
+    );
+  }
+
+  /// 切换章节（抢占旧任务）。
+  Future<void> switchChapter({
+    required int chapterIndex,
+    required List<String> sentences,
+    int sentenceIndex = 0,
+  }) async {
+    final int newEpoch = await _activateChapter(
+      chapterIndex: chapterIndex,
+      sentences: sentences,
+      sentenceIndex: sentenceIndex,
+    );
+    debugPrint('[Audio] 切换章节: $chapterIndex epoch=$newEpoch');
+  }
+
+  Future<int> _activateChapter({
+    required int chapterIndex,
+    required List<String> sentences,
+    required int sentenceIndex,
+    double? speedOverride,
+  }) async {
+    _sentences = SentenceUnit.fromList(sentences);
+    final int newEpoch = _queue.setPosition(
+      chapterIndex: chapterIndex,
+      sentenceCount: _sentences.length,
+      chapterCount: _book?.chapters.length ?? 0,
+      sentenceIndex: sentenceIndex,
+    );
+    _cancelPrefetch();
+
+    _wavCache.clearMemory();
+    chapterIndexNotifier.value = chapterIndex;
+    _publishSentenceIndex();
+    if (speedOverride != null) {
+      await setSpeed(speedOverride);
+    }
+
+    if (!_isCurrentEpoch(newEpoch)) return newEpoch;
+    await _updateQueue(chapterIndex);
+    if (!_isCurrentEpoch(newEpoch)) return newEpoch;
+    final Book? book = _book;
+    if (book != null) {
+      _wavCache.purgeOtherChapters(
+        book.id,
+        chapterIndex,
+        protectedChapters: _cacheManager.protectedChaptersOf(book.id),
+      );
+    }
+    _resetCacheState();
+    await _playCurrent(newEpoch);
+    return newEpoch;
+  }
+
+  /// 切换音色（抢占旧任务，所有缓存失效）。
+  Future<void> setSpeakerId(int speakerId) async {
+    if (_speakerId == speakerId) return;
+    final int newEpoch = _queue.bumpEpoch();
+    _cancelPrefetch();
+    _speakerId = speakerId;
+    _wavCache.clearMemory();
+    _cacheManager.clearProtectedChapters();
+    _resetCacheState();
+    await _playCurrent(newEpoch);
+    debugPrint('[Audio] 切换音色: $speakerId epoch=$newEpoch');
+  }
+
+  void _handlePlayerState(PlayerState state) {
+    final bool playing =
+        state.playing && state.processingState != ProcessingState.completed;
+    playingNotifier.value = playing;
+
+    playbackState.add(playbackState.value.copyWith(
+      controls: <MediaControl>[
+        MediaControl.skipToPrevious,
+        if (playing) MediaControl.pause else MediaControl.play,
+        MediaControl.skipToNext,
+      ],
+      systemActions: const <MediaAction>{MediaAction.setSpeed},
+      androidCompactActionIndices: const <int>[0, 1, 2],
+      processingState: _mapProcessingState(state.processingState),
+      playing: playing,
+      speed: speedNotifier.value,
+      queueIndex: _currentIndex,
+    ));
+
+    if (state.processingState == ProcessingState.completed &&
+        _shouldAutoAdvance) {
+      debugPrint(
+        '[Audio] 音频播放结束回调: 章$_chapterIndex 段$_currentIndex (触发自动续播)',
+      );
+      _shouldAutoAdvance = false;
+      unawaited(_onSentenceCompleted());
+    }
+  }
+
+  void _handleDuration(Duration? duration) {
+    final MediaItem? item = mediaItem.value;
+    if (item == null || duration == null) return;
+    mediaItem.add(item.copyWith(duration: duration));
+  }
+
+  AudioProcessingState _mapProcessingState(ProcessingState state) {
+    switch (state) {
+      case ProcessingState.idle:
+        return AudioProcessingState.idle;
+      case ProcessingState.loading:
+        return AudioProcessingState.loading;
+      case ProcessingState.buffering:
+        return AudioProcessingState.buffering;
+      case ProcessingState.ready:
+        return AudioProcessingState.ready;
+      case ProcessingState.completed:
+        return AudioProcessingState.completed;
+    }
+  }
+
+  // ============================================================
+  // 播放控制（AudioHandler 覆写）
+  // ============================================================
+
+  @override
+  Future<void> play() async {
+    _shouldAutoAdvance = _canAdvanceFrom(_currentIndex);
+    unawaited(_players.startKeepAlive());
+    if (_players.isCurrentIdleOrCompleted &&
+        _book != null &&
+        _sentences.isNotEmpty) {
+      debugPrint('[Audio] 播放器处于 idle/completed，从当前段重新起播: 段$_currentIndex');
+      await _playCurrent(_queue.bumpEpoch());
+      return;
+    }
+    // just_audio 的 play() 会等到整段音频播完才返回，不能 await 阻塞调用方。
+    _playActivePlayer(_epoch);
+  }
+
+  @override
+  Future<void> pause() async {
+    _queue.bumpEpoch();
+    _shouldAutoAdvance = false;
+    _cancelPrefetch();
+    await _players.stopKeepAlive();
+    await _players.pause();
+  }
+
+  /// 在「播放 / 暂停」之间切换（供迷你播放条等外部控件调用）。
+  Future<void> togglePlayPause() async {
+    if (isPlaying) {
+      await pause();
+    } else if (_book != null) {
+      await play();
+    }
+  }
+
+  @override
+  Future<void> stop() async {
+    _queue.bumpEpoch();
+    _shouldAutoAdvance = false;
+    _cacheManager.stop();
+    await _players.stopKeepAlive();
+    await _players.stop();
+    _cancelPrefetch();
+    playingNotifier.value = false;
+    playbackState.add(playbackState.value.copyWith(
+      playing: false,
+      processingState: AudioProcessingState.idle,
+    ));
+  }
+
+  /// 若当前加载的书籍被删除，则停止播放并清空迷你播放条状态。
+  Future<void> clearBookIfActive(String bookId) async {
+    if (_book?.id != bookId) return;
+    await stop();
+    _book = null;
+    activeBookNotifier.value = null;
+  }
+
+  @override
+  Future<void> seek(Duration position) => _players.seek(position);
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    speedNotifier.value = speed;
+    await _players.setSpeed(speed);
+    playbackState.add(playbackState.value.copyWith(speed: speed));
+    debugPrint('[Audio] 倍速调整: $speed');
+  }
+
+  @override
+  Future<void> skipToPrevious() async {
+    if (_currentIndex <= 0) return;
+    await _jumpWithPreempt(_currentIndex - 1);
+  }
+
+  @override
+  Future<void> skipToNext() async {
+    if (_currentIndex >= _sentences.length - 1) {
+      if (_hasNextChapter) await _advanceToNextChapter();
+      return;
+    }
+    await _jumpWithPreempt(_currentIndex + 1);
+  }
+
+  Future<void> jumpToSentence(int index) async {
+    if (index < 0 || index >= _sentences.length) return;
+    await _jumpWithPreempt(index);
+  }
+
+  @override
+  Future<void> skipToQueueItem(int index) => jumpToSentence(index);
+
+  Future<void> _jumpWithPreempt(int index) async {
+    final int? newEpoch = _queue.jumpTo(index);
+    if (newEpoch == null) return;
+    _cancelPrefetch();
+    _publishSentenceIndex();
+    // 立即停止当前正在播放的旧音频，确保点击段落秒级响应切换。
+    await _players.stop();
+    await _playCurrent(newEpoch);
+  }
+
+  // ============================================================
+  // 播放与连播状态机
+  // ============================================================
+
+  Future<void> _onSentenceCompleted() async {
+    if (_isCompleting) return;
+    _isCompleting = true;
+    final int epoch = _epoch;
+    try {
+      await saveProgress();
+      if (!_isCurrentEpoch(epoch)) return;
+      await onSentenceFinished();
+      if (!_isCurrentEpoch(epoch)) return;
+
+      if (!_queue.canAdvanceFromCurrent &&
+          sleepTimerNotifier.value.afterChapter) {
+        debugPrint('[Audio] 睡眠定时（播完本章）触发，停止播放');
+        cancelSleepTimer();
+        _shouldAutoAdvance = false;
+        await pause();
+        return;
+      }
+
+      if (_currentIndex >= _sentences.length - 1 &&
+          sleepTimerNotifier.value.afterChapter) {
+        debugPrint('[Audio] 睡眠定时（播完本章）触发，停止播放');
+        cancelSleepTimer();
+        _shouldAutoAdvance = false;
+        await pause();
+        return;
+      }
+
+      final SentenceQueueAction action = _queue.onSentenceCompleted(epoch);
+      switch (action) {
+        case PlaySentenceAction(:final int epoch):
+          debugPrint('[Audio] 触发下一段播放: 章$_chapterIndex 段$_currentIndex');
+          await _playCurrent(epoch);
+        case LoadNextChapterAction():
+          debugPrint('[Audio] 本章朗读结束，自动续播下一章');
+          await _advanceToNextChapter();
+        case ReachedBookEndAction():
+          await _players.stopKeepAlive();
+          debugPrint('[Audio] 全书朗读结束: 共 ${_book?.chapters.length ?? 0} 章');
+        case StopOnTooManyFailuresAction():
+          await _players.stopKeepAlive();
+          break;
+        case IgnoreStaleEpochAction():
+          break;
+      }
+    } catch (e, stack) {
+      debugPrint('[Audio] 连播异常，已捕获: $e');
+      debugPrint('[Audio] 堆栈: $stack');
+      if (_isCurrentEpoch(epoch)) {
+        await _stopWithError('连续播放失败，请重试。$e');
+      }
+    } finally {
+      _isCompleting = false;
+    }
+  }
+
+  Future<void> _advanceToNextChapter() async {
+    final Book? book = _book;
+    final Future<List<String>> Function(Book, int)? loader = _chapterLoader;
+    if (book == null || loader == null) {
+      await _stopWithError('章节加载器未就绪，无法续播下一章');
+      return;
+    }
+    final int epoch = _queue.bumpEpoch();
+    _shouldAutoAdvance = false;
+    _cancelPrefetch();
+    try {
+      final LoadedChapter? chapter = await _chapterNavigation.loadNext(
+        book: book,
+        afterChapter: _chapterIndex,
+        loader: loader,
+        isStillValid: () => _isCurrentEpoch(epoch),
+      );
+      if (!_isCurrentEpoch(epoch)) return;
+      if (chapter == null) {
+        await _players.stopKeepAlive();
+        return;
+      }
+      _queue.resolveChapterCandidate(
+        candidateChapterIndex: chapter.index,
+        candidateSentenceCount: chapter.sentences.length,
+        epoch: epoch,
+      );
+      _sentences = SentenceUnit.fromList(chapter.sentences);
+      _wavCache.clearMemory();
+      chapterIndexNotifier.value = chapter.index;
+      _publishSentenceIndex();
+      await _updateQueue(chapter.index);
+      if (!_isCurrentEpoch(epoch)) return;
+      _wavCache.purgeOtherChapters(
+        book.id,
+        chapter.index,
+        protectedChapters: _cacheManager.protectedChaptersOf(book.id),
+      );
+      _resetCacheState();
+      await _playCurrent(epoch);
+      if (_isCurrentEpoch(epoch)) await saveProgress();
+    } on TtsCancelledException {
+      return;
+    } catch (error, stack) {
+      if (!_isCurrentEpoch(epoch)) return;
+      debugPrint('[Audio] 章节续播失败: $error\n$stack');
+      await _stopWithError('$error');
+    }
+  }
+
+  Future<void> _playCurrent(int epoch) async {
+    if (!_isCurrentEpoch(epoch)) return;
+    if (!_isTtsAvailable) {
+      await _stopWithError('语音引擎未就绪，请检查设置页模型状态');
+      return;
+    }
+    while (_isCurrentEpoch(epoch)) {
+      if (_currentIndex < 0 || _currentIndex >= _sentences.length) return;
+      final int index = _currentIndex;
+      final int chapter = _chapterIndex;
+      try {
+        await _players.startKeepAlive();
+        if (!_isCurrentEpoch(epoch)) return;
+        await _audioPreparer.prepare(
+          chapterIndex: chapter,
+          sentenceIndex: index,
+          isStillValid: () => _isCurrentEpoch(epoch),
+          synthesize: () => _synthesize(index),
+          beforeSetSource: () => _shouldAutoAdvance = false,
+        );
+        await _activateAndPlay(epoch, index);
+        if (!_isCurrentEpoch(epoch)) return;
+        _queue.onSentenceSucceeded(epoch);
+        lastErrorNotifier.value = null;
+        return;
+      } on TtsCancelledException {
+        return;
+      } catch (error, stack) {
+        if (!_isCurrentEpoch(epoch)) return;
+        debugPrint('[Audio] 第 ${index + 1} 段播放失败: $error\n$stack');
+        _wavCache.removeKey(chapter, index);
+        if (!await _handleSentenceFailure(epoch, index, error)) return;
+      }
+    }
+  }
+
+  Future<bool> _handleSentenceFailure(
+      int epoch, int index, Object error) async {
+    final SentenceQueueAction action = _queue.onSentenceFailed(epoch);
+    switch (action) {
+      case PlaySentenceAction():
+        lastErrorNotifier.value = '第 ${index + 1} 段合成/播放失败，已跳过。$error';
+        _publishSentenceIndex();
+        return true;
+      case LoadNextChapterAction():
+        lastErrorNotifier.value = '本章最后一段播放失败，尝试下一章。$error';
+        await _advanceToNextChapter();
+      case StopOnTooManyFailuresAction(:final int consecutiveFailures):
+        await _stopWithError(
+            '连续 $consecutiveFailures 段播放失败，已停止，请检查语音引擎后重试。$error');
+      case ReachedBookEndAction():
+        await _stopWithError('最后一段播放失败，已停止。$error');
+      case IgnoreStaleEpochAction():
+        break;
+    }
+    return false;
+  }
+
+  void _playActivePlayer(int epoch) {
+    _players.play(onError: (Object error) {
+      if (!_isCurrentEpoch(epoch)) return;
+      unawaited(_stopWithError('播放器异常，已暂停，请重试。$error'));
+    });
+  }
+
+  Future<void> _stopWithError(String message) async {
+    final int epoch = _queue.bumpEpoch();
+    _shouldAutoAdvance = false;
+    _cancelPrefetch();
+    lastErrorNotifier.value = message;
+    try {
+      await _players.stopKeepAlive();
+      if (!_isCurrentEpoch(epoch)) return;
+      await _players.pause();
+    } catch (error, stack) {
+      debugPrint('[Audio] 异常后的播放器清理失败: $error\n$stack');
+    }
+  }
+
+  Future<void> _activateAndPlay(int epoch, int playingIndex) async {
+    // Windows WinRT MediaPlayer 切源后会重置 PlaybackRate 为 1.0。
+    if (!_isCurrentEpoch(epoch)) return;
+    await _players.syncSpeedIfNeeded(speedNotifier.value);
+    if (!_isCurrentEpoch(epoch)) return;
+    _shouldAutoAdvance = _canAdvanceFrom(_currentIndex);
+    _publishSentenceIndex();
+    unawaited(_prefetchAhead(epoch));
+    _playActivePlayer(_epoch);
+    unawaited(_preloadNextSentence(epoch, _chapterIndex, playingIndex + 1));
+  }
+
+  Future<void> _preloadNextSentence(
+    int epoch,
+    int chapterIndex,
+    int nextIndex,
+  ) async {
+    if (nextIndex < 0 ||
+        nextIndex >= _sentences.length ||
+        !_isCurrentEpoch(epoch)) {
+      return;
+    }
+    await _players.preloadNext(
+      chapterIndex: chapterIndex,
+      nextIndex: nextIndex,
+      speed: speedNotifier.value,
+      isEpochValid: () => _isCurrentEpoch(epoch),
+      synthesizePath: () => _wavCache.ensureWav(
+        chapterIndex: chapterIndex,
+        index: nextIndex,
+        isStillValid: () => _isCurrentEpoch(epoch),
+        synthesize: () => _synthesize(nextIndex),
+      ),
+    );
+  }
+
+  void _cancelPrefetch() {
+    _players.clearPreload();
+    _wavCache.cancelInFlight();
+    _tts.cancelPending();
+    _onlineTts.cancelInFlight();
+    debugPrint('[Audio] 预合成队列已抢占 epoch=$_epoch');
+  }
+
+  bool _isCurrentEpoch(int epoch) => !_disposed && epoch == _epoch;
+
+  Future<void> _prefetchAhead(int epoch) async {
+    _isForegroundPrefetching = true;
+    try {
+      final int chapter = _chapterIndex;
+      final bool isApi = _apiConfig.isApiMode;
+      await _wavCache.prefetchAhead(
+        currentIndex: _currentIndex,
+        total: _sentences.length,
+        chapterIndex: chapter,
+        isStillValid: () => _isCurrentEpoch(epoch),
+        synthesizeIndex: _synthesize,
+        sentenceLength: (int idx) => _sentences[idx].spokenText.runes.length,
+        basePrefetchWindow: isApi ? 3 : null,
+        minCharBuffer: isApi ? 450 : 200,
+        maxPrefetchWindow: 12,
+        sequential: isApi,
+      );
+    } finally {
+      _isForegroundPrefetching = false;
+    }
+  }
+
+  Future<String> _synthesize(int index) async {
+    final Book? book = _book;
+    if (book == null) throw StateError('[Audio] 未加载书籍');
+    return _synthesizeText(
+      text: _sentences[index].spokenText,
+      bookId: book.id,
+      chapterIndex: _chapterIndex,
+      sentenceIndex: index,
+    );
+  }
+
+  int _effectiveSpeakerId(int? overrideSpeakerId) {
+    if (_apiConfig.isMatchaMode) return 0;
+    final int raw = overrideSpeakerId ?? _speakerId;
+    final int maxSid = _tts.numSpeakers > 0 ? _tts.numSpeakers - 1 : 173;
+    return raw.clamp(0, maxSid);
+  }
+
+  String get _effectiveEngineType => 'matcha';
+
+  Future<String> _synthesizeText({
+    required String text,
+    required String bookId,
+    required int chapterIndex,
+    required int sentenceIndex,
+    int? speakerId,
+    bool highPriority = true,
+  }) async {
+    if (_apiConfig.isApiMode) {
+      final Stopwatch sw = Stopwatch()..start();
+      final String path = await _onlineTts.synthesizeToFile(
+        text: text,
+        config: _apiConfig,
+        bookId: bookId,
+        chapterIndex: chapterIndex,
+        sentenceIndex: sentenceIndex,
+      );
+      sw.stop();
+      _recordPerfSample(text.runes.length, sw.elapsedMilliseconds);
+      return path;
+    }
+    return _tts.synthesizeToWav(
+      request: TtsRequest(
+        text: text,
+        speakerId: _effectiveSpeakerId(speakerId),
+        speed: 1.0,
+        denoiseLevel: _denoiseLevel,
+        engineType: _effectiveEngineType,
+      ),
+      bookId: bookId,
+      chapterIndex: chapterIndex,
+      sentenceIndex: sentenceIndex,
+      highPriority: highPriority,
+    );
+  }
+
+  Future<void> onSentenceFinished() async {
+    final Book? book = _book;
+    if (book == null) return;
+    await _wavCache.pruneAfterSentence(
+      bookId: book.id,
+      chapterIndex: _chapterIndex,
+      currentIndex: _currentIndex,
+      protectChapterDiskCache:
+          _cacheManager.isChapterProtected(book.id, _chapterIndex),
+    );
+  }
+
+  // ============================================================
+  // 整章缓存、试听、定时与资源释放
+  // ============================================================
+
+  Future<void> toggleChapterCache() async {
+    if (_cacheManager.notifier.value.isCaching) {
+      stopChapterCache();
+    } else {
+      await startChapterCache();
+    }
+  }
+
+  void stopChapterCache() => _cacheManager.stop();
+
+  Future<void> startChapterCache() async {
+    final Book? book = _book;
+    if (!_isTtsAvailable || book == null || _sentences.isEmpty) return;
+
+    final int targetChapter = _chapterIndex;
+    final int targetSpeaker = _speakerId;
+    await AudioChapterCacheHelper.startChapterCache(
+      cacheManager: _cacheManager,
+      wavCache: _wavCache,
+      bookId: book.id,
+      targetChapter: targetChapter,
+      sentences: _sentences,
+      isForegroundBusy: () => _isForegroundPrefetching || _wavCache.hasInFlight,
+      isStillValid: () =>
+          _book?.id == book.id &&
+          _chapterIndex == targetChapter &&
+          _speakerId == targetSpeaker,
+      synthesize: (int i, String spokenText) => _synthesizeText(
+        text: spokenText,
+        bookId: book.id,
+        chapterIndex: targetChapter,
+        sentenceIndex: i,
+        speakerId: targetSpeaker,
+        highPriority: false,
+      ),
+    );
+  }
+
+  void _resetCacheState() {
+    _cacheManager.reset(_sentences.length);
+    unawaited(_syncDiskCacheProgress());
+  }
+
+  Future<void> _syncDiskCacheProgress() async {
+    final Book? book = _book;
+    if (book == null || _sentences.isEmpty || _apiConfig.isApiMode) return;
+
+    final int targetChapter = _chapterIndex;
+    final int targetSpeaker = _speakerId;
+    await AudioChapterCacheHelper.syncDiskCacheProgress(
+      cacheManager: _cacheManager,
+      wavCache: _wavCache,
+      bookId: book.id,
+      targetChapter: targetChapter,
+      sentences: _sentences,
+      speakerId: _effectiveSpeakerId(targetSpeaker),
+      engineType: _effectiveEngineType,
+      isStillValid: () =>
+          _book?.id == book.id &&
+          _chapterIndex == targetChapter &&
+          _speakerId == targetSpeaker,
+    );
+  }
+
+  Future<void> playPreview(String text) async {
+    if (!_isTtsAvailable) {
+      throw StateError('[Audio] TTS 未初始化或在线 API 未配置，无法试听');
+    }
+    final int epoch = _queue.bumpEpoch();
+    _cancelPrefetch();
+
+    final String path = await _synthesizeText(
+      text: text,
+      bookId: '_preview',
+      chapterIndex: 0,
+      sentenceIndex: 0,
+    );
+    if (!_isCurrentEpoch(epoch)) return;
+
+    _shouldAutoAdvance = false;
+    await _players.setFilePath(
+      path,
+      isStillValid: () => _isCurrentEpoch(epoch),
+    );
+    if (!_isCurrentEpoch(epoch)) return;
+    _playActivePlayer(epoch);
+    debugPrint('[Audio] 试听播放已开始');
+  }
+
+  void _publishSentenceIndex() {
+    currentSentenceIndexNotifier.value = _currentIndex;
+    playbackState.add(playbackState.value.copyWith(queueIndex: _currentIndex));
+  }
+
+  bool get _hasNextChapter {
+    final Book? book = _book;
+    return book != null && _chapterIndex + 1 < book.chapters.length;
+  }
+
+  bool _canAdvanceFrom(int index) =>
+      index < _sentences.length - 1 || _hasNextChapter;
+
+  Future<void> _updateQueue(int chapterIndex) async {
+    final Book? book = _book;
+    if (book == null) return;
+
+    final List<MediaItem> items = AudioPerfTracker.buildMediaQueue(
+      book: book,
+      chapterIndex: chapterIndex,
+      sentences: _sentences,
+    );
+
+    queue.add(items);
+    if (items.isNotEmpty && _currentIndex < items.length) {
+      mediaItem.add(items[_currentIndex]);
+    }
+  }
+
+  PlaybackProgress currentProgress() {
+    return _progressCoordinator.buildSnapshot(
+      bookId: _book?.id ?? '',
+      chapterIndex: _chapterIndex,
+      sentenceIndex: _currentIndex,
+      speed: speedNotifier.value,
+      speakerId: _speakerId,
+    );
+  }
+
+  Future<void> saveProgress() => _progressCoordinator.save(currentProgress());
+
+  void setSleepTimerMinutes(int minutes) => _sleepTimer.setMinutes(minutes);
+  void setSleepAfterChapter() => _sleepTimer.setAfterChapter();
+  void cancelSleepTimer() => _sleepTimer.cancel();
+
+  Future<void> disposeResources() async {
+    if (_disposed) return;
+    _disposed = true;
+    _queue.bumpEpoch();
+    _sleepTimer.dispose();
+    _cacheManager.dispose();
+    _cancelPrefetch();
+
+    await _players.dispose();
+    await _tts.dispose();
+    _onlineTts.dispose();
+
+    currentSentenceIndexNotifier.dispose();
+    chapterIndexNotifier.dispose();
+    speedNotifier.dispose();
+    playingNotifier.dispose();
+    activeBookNotifier.dispose();
+    perfStatsNotifier.dispose();
+    lastErrorNotifier.dispose();
+
+    _wavCache.clearMemory();
+    debugPrint('[Audio] 资源已释放');
+  }
+}

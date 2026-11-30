@@ -1,0 +1,21 @@
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+/build/
+/coverage/
+*.log
+.idea/
+.vscode/
+android/.gradle/
+android/local.properties
+android/key.properties
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/flutter_export_environment.sh
+# Inno Setup 安装包产物（大文件，不入库）
+installer/output/
+installer/*.exe
+*.iss.log

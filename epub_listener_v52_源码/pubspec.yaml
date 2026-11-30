@@ -1,0 +1,86 @@
+name: epub_listener
+description: "个人自用的纯离线 EPUB 听书 App —— Kokoro-82M / sherpa-onnx 端侧 TTS"
+publish_to: "none"
+version: 1.0.0+53
+
+environment:
+  # just_audio 0.10.6 要求 Dart >= 3.6.0 / Flutter >= 3.27.0
+  sdk: ">=3.6.0 <4.0.0"
+  flutter: ">=3.27.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Flutter 3.50 起 Material 组件拆分为官方独立包，需显式依赖
+  material_ui: ^1.11.1
+
+  # --- 文件选择与 EPUB 解析 ---
+  file_picker: ^13.4.1   # 选择本地 .epub 文件 / 模型目录
+  epubx: ^4.0.0          # 提取章节内容
+  html: ^0.15.7          # 剥离 HTML 标签
+
+  # --- 端侧离线 TTS（Kokoro-82M int8） ---
+  sherpa_onnx: ^2.0.3
+
+  # --- 后台音频播放 ---
+  just_audio: ^0.10.6
+  audio_service: ^0.18.19
+
+  # --- 本地持久化 ---
+  path_provider: ^2.1.6   # 获取 App 私有文档目录与临时缓存目录（iOS 沙盒适配）
+  path: ^1.9.1            # 跨平台路径拼接（严禁硬编码 / 或 \）
+  shared_preferences: ^2.5.6  # 书架/模型路径/断点进度持久化（个人项目轻量方案）
+  charset: ^2.0.1
+  flutter_math_fork: ^0.7.4
+  archive: ^3.6.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  # 内置 Kokoro-82M int8 模型（sherpa-onnx 官方 kokoro-int8-multi-lang-v1_1）。
+  # 首次启动由 BundledModelService 复制到 App 私有目录后再交给 sherpa-onnx，
+  # 因为原生侧只能读真实文件路径，不能读 APK 内的 asset。
+  # 注意：Flutter 的 assets 声明不是递归的，每个含文件的目录都要单独列出。
+  assets:
+    - "assets/models/matcha/"
+    - "assets/models/matcha/espeak-ng-data/"
+    - "assets/models/matcha/espeak-ng-data/lang/"
+    - "assets/models/matcha/espeak-ng-data/lang/aav/"
+    - "assets/models/matcha/espeak-ng-data/lang/art/"
+    - "assets/models/matcha/espeak-ng-data/lang/azc/"
+    - "assets/models/matcha/espeak-ng-data/lang/bat/"
+    - "assets/models/matcha/espeak-ng-data/lang/bnt/"
+    - "assets/models/matcha/espeak-ng-data/lang/ccs/"
+    - "assets/models/matcha/espeak-ng-data/lang/cel/"
+    - "assets/models/matcha/espeak-ng-data/lang/cus/"
+    - "assets/models/matcha/espeak-ng-data/lang/dra/"
+    - "assets/models/matcha/espeak-ng-data/lang/esx/"
+    - "assets/models/matcha/espeak-ng-data/lang/gmq/"
+    - "assets/models/matcha/espeak-ng-data/lang/gmw/"
+    - "assets/models/matcha/espeak-ng-data/lang/grk/"
+    - "assets/models/matcha/espeak-ng-data/lang/inc/"
+    - "assets/models/matcha/espeak-ng-data/lang/ine/"
+    - "assets/models/matcha/espeak-ng-data/lang/ira/"
+    - "assets/models/matcha/espeak-ng-data/lang/iro/"
+    - "assets/models/matcha/espeak-ng-data/lang/itc/"
+    - "assets/models/matcha/espeak-ng-data/lang/jpx/"
+    - "assets/models/matcha/espeak-ng-data/lang/map/"
+    - "assets/models/matcha/espeak-ng-data/lang/miz/"
+    - "assets/models/matcha/espeak-ng-data/lang/myn/"
+    - "assets/models/matcha/espeak-ng-data/lang/poz/"
+    - "assets/models/matcha/espeak-ng-data/lang/roa/"
+    - "assets/models/matcha/espeak-ng-data/lang/sai/"
+    - "assets/models/matcha/espeak-ng-data/lang/sem/"
+    - "assets/models/matcha/espeak-ng-data/lang/sit/"
+    - "assets/models/matcha/espeak-ng-data/lang/tai/"
+    - "assets/models/matcha/espeak-ng-data/lang/trk/"
+    - "assets/models/matcha/espeak-ng-data/lang/urj/"
+    - "assets/models/matcha/espeak-ng-data/lang/zle/"
+    - "assets/models/matcha/espeak-ng-data/lang/zls/"
+    - "assets/models/matcha/espeak-ng-data/lang/zlw/"
+    - "assets/models/matcha/espeak-ng-data/voices/"
+    - "assets/models/matcha/espeak-ng-data/voices/!v/"
