@@ -305,7 +305,23 @@ class StorageService {
 
   String _normalizedBookExt(String filePath) {
     final String ext = p.extension(filePath).toLowerCase();
-    if (ext == '.txt' || ext == '.epub') return ext;
+    // 支持的格式：保持原始扩展名
+    if (<String>{
+      '.epub',
+      '.txt',
+      '.mobi',
+      '.azw',
+      '.azw3',
+      '.docx',
+      '.rtf',
+      '.html',
+      '.htm',
+      '.mhtml',
+      '.mht',
+    }.contains(ext)) {
+      return ext;
+    }
+    // 未知格式：默认当 EPUB 处理
     return '.epub';
   }
 

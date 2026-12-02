@@ -376,32 +376,9 @@ class AppThemeBuilder {
 
   /// 彩虹主题：深灰基底 + 白字 + 玄墨/暖杏黄/珊瑚红点缀；不再使用靛蓝与绿色。
   static ColorScheme _rainbowScheme(Brightness brightness) {
-    final bool dark = brightness == Brightness.dark;
-    return ColorScheme.fromSeed(
-      seedColor: const Color(0xFF90A4AE),
-      brightness: brightness,
-    ).copyWith(
-      surface: dark ? const Color(0xFF121316) : const Color(0xFFF8F9FA),
-      surfaceContainerHigh:
-          dark ? const Color(0xFF1E1F23) : const Color(0xFFFFFFFF),
-      surfaceContainer:
-          dark ? const Color(0xFF1A1B1F) : const Color(0xFFF3F4F6),
-      primary: dark ? const Color(0xFF90A4AE) : const Color(0xFF37474F),
-      onPrimary: dark ? const Color(0xFF121316) : const Color(0xFFFFFFFF),
-      primaryContainer: dark ? const Color(0xFF37474F) : const Color(0xFFCFD8DC),
-      onPrimaryContainer:
-          dark ? const Color(0xFFECEFF1) : const Color(0xFF263238),
-      secondary: dark ? const Color(0xFFF1F2F4) : const Color(0xFF3C4043),
-      onSecondary: dark ? const Color(0xFF121316) : const Color(0xFFFFFFFF),
-      secondaryContainer:
-          dark ? const Color(0xFF1E1F23) : const Color(0xFFE8EAED),
-      onSecondaryContainer:
-          dark ? const Color(0xFFF1F2F4) : const Color(0xFF16181A),
-      tertiary: dark ? const Color(0xFFFDD663) : const Color(0xFFF9AB00),
-      onTertiary: dark ? const Color(0xFF121316) : const Color(0xFF000000),
-      error: dark ? const Color(0xFFF28B82) : const Color(0xFFD93025),
-      onError: dark ? const Color(0xFF121316) : const Color(0xFFFFFFFF),
-    );
+    // 彩虹模式：直接使用深灰主题的配色
+    // 只是视觉上添加彩虹边框效果，配色完全一致
+    return _neutralGrayScheme(brightness);
   }
 }
 
@@ -412,21 +389,27 @@ class AppThemeExtension extends ThemeExtension<AppThemeExtension> {
 
   final bool isRainbow;
 
-  static const Color neutralControlFill = Color(0xFF1E1F23);
-  static const Color neutralControlForeground = Color(0xFFF1F2F4);
+  // 彩虹模式的中性控件配色：使用深灰主题的颜色
+  static const Color neutralControlFill = Color(0xFF272727);  // 深灰 surfaceContainerHigh
+  static const Color neutralControlForeground = Color(0xFFF1F2F4);  // 深灰 onSurface
   static const double rainbowFlowBorderWidth = 1.6;
   static const double rainbowFlowGlowSubtle = 0.12;
   static const double rainbowFlowGlowStandard = 0.25;
   static const double rainbowFlowGlowEmphasized = 0.4;
   static const Duration rainbowFlowAnimationDuration = Duration(milliseconds: 3600);
+  /// 彩虹流动效果的颜色列表
+  ///
+  /// 柔和色系，均匀分布，减少黄色占比
+  /// 颜色顺序：红 → 橙 → 黄 → 绿 → 青 → 蓝 → 紫 → 粉
   static const List<Color> rainbowFlowColors = <Color>[
-    Color(0xFFEA4335),
-    Color(0xFFFBBC04),
-    Color(0xFF34A853),
-    Color(0xFF4285F4),
-    Color(0xFF9C27B0),
-    Color(0xFFFF6D00),
-    Color(0xFFEA4335),
+    Color(0xFFEF5350), // 红 Material Red 400
+    Color(0xFFFF7043), // 橙 Material Deep Orange 400
+    Color(0xFFFFCA28), // 黄 Material Amber 400（减少黄色）
+    Color(0xFF66BB6A), // 绿 Material Green 400
+    Color(0xFF26C6DA), // 青 Material Cyan 400
+    Color(0xFF42A5F5), // 蓝 Material Blue 400
+    Color(0xFF7E57C2), // 紫 Material Deep Purple 400
+    Color(0xFFEC407A), // 粉 Material Pink 400
   ];
 
   @override

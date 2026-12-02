@@ -1,8 +1,0 @@
-${PODS_ROOT}/Target Support Files/Pods-Runner/Pods-Runner-frameworks.sh
-${BUILT_PRODUCTS_DIR}/audio_service/audio_service.framework
-${BUILT_PRODUCTS_DIR}/audio_session/audio_session.framework
-${BUILT_PRODUCTS_DIR}/file_picker_darwin/file_picker_darwin.framework
-${BUILT_PRODUCTS_DIR}/just_audio/just_audio.framework
-${BUILT_PRODUCTS_DIR}/shared_preferences_foundation/shared_preferences_foundation.framework
-${PODS_ROOT}/../Flutter/ephemeral/.symlinks/plugins/sherpa_onnx_macos/macos/sherpa_onnx_macos/sherpa-onnx.xcframework/macos-arm64_x86_64/libsherpa-onnx-c-api.dylib
-${BUILT_PRODUCTS_DIR}/sqflite_darwin/sqflite_darwin.framework

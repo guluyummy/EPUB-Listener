@@ -71,25 +71,54 @@ class BookshelfPageState extends State<BookshelfPage> {
 
   Future<void> _importEpub() async {
     try {
+      debugPrint('[Bookshelf] 开始选择文件...');
       final List<PlatformFile> picked = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: <String>['epub', 'txt', 'mobi', 'azw', 'azw3'],
+        allowedExtensions: <String>[
+          'epub',
+          'txt',
+          'mobi',
+          'azw',
+          'azw3',
+          'docx',
+          'rtf',
+          'html',
+          'htm',
+          'mhtml',
+          'mht',
+        ],
       );
-      if (picked.isEmpty) return;
 
-      final Book? book = await _importPickedFile(picked.first);
-      if (!mounted || book == null) return;
+      debugPrint('[Bookshelf] 文件选择器返回: ${picked.length} 个文件');
+      if (picked.isEmpty) {
+        debugPrint('[Bookshelf] 用户取消选择');
+        return;
+      }
+
+      final PlatformFile file = picked.first;
+      debugPrint('[Bookshelf] 选中文件: ${file.name}, 路径: ${file.path}');
+
+      final Book? book = await _importPickedFile(file);
+      if (!mounted || book == null) {
+        debugPrint('[Bookshelf] 导入返回 null 或页面已卸载');
+        return;
+      }
+
       await _loadBookMeta();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
             content: Text('已导入《${book.title}》，共 ${book.chapters.length} 章')),
       );
-    } catch (e) {
+    } catch (e, stackTrace) {
       debugPrint('[Bookshelf] 导入失败: $e');
+      debugPrint('[Bookshelf] 堆栈: $stackTrace');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('导入失败: $e')),
+          SnackBar(
+            content: Text('导入失败: $e'),
+            duration: const Duration(seconds: 5),
+          ),
         );
       }
     }
@@ -187,59 +216,76 @@ class BookshelfPageState extends State<BookshelfPage> {
         _findMostRecentPlayback();
 
     return Scaffold(
-      body: CustomScrollView(
-        slivers: <Widget>[
-          SliverAppBar.large(
-            title: const Text('我的书架'),
-            actions: widget.showSettingsAction
-                ? <Widget>[
-                    IconButton(
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (BuildContext context) =>
-                              SettingsPage(appState: widget.appState),
+      body: Stack(
+        children: <Widget>[
+          CustomScrollView(
+            slivers: <Widget>[
+              SliverAppBar.large(
+                title: const Text('我的书架'),
+                actions: widget.showSettingsAction
+                    ? <Widget>[
+                        IconButton(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (BuildContext context) =>
+                                  SettingsPage(appState: widget.appState),
+                            ),
+                          ),
+                          icon: const Icon(Icons.settings_outlined),
+                          tooltip: '设置',
                         ),
-                      ),
-                      icon: const Icon(Icons.settings_outlined),
-                      tooltip: '设置',
-                    ),
-                  ]
-                : null,
+                      ]
+                    : null,
+              ),
+              _buildBody(scheme, isWide),
+              // 底部占位空间，避免内容被 Mini Player 遮挡
+              const SliverToBoxAdapter(
+                child: SizedBox(height: 88),
+              ),
+            ],
           ),
-          _buildBody(scheme, isWide),
+          // Mini Player 悬浮在底部
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: MiniPlayerBar(
+              appState: widget.appState,
+              recentBook: recentBook,
+              recentProgress: recentProgress,
+              onOpenPlayer: (Book book, PlaybackProgress? resume) =>
+                  _openBook(book, resumeOverride: resume),
+            ),
+          ),
         ],
       ),
       floatingActionButton: isWide
           ? null
-          : maybeRainbowBorder(
-              context,
-              FloatingActionButton.extended(
-                onPressed: _importEpub,
-                icon: const Icon(Icons.add),
-                label: const Text('导入书籍'),
-                backgroundColor: Theme.of(context)
-                            .extension<AppThemeExtension>()
-                            ?.isRainbow ??
-                        false
-                    ? AppThemeExtension.neutralControlFill
-                    : null,
-                foregroundColor: Theme.of(context)
-                            .extension<AppThemeExtension>()
-                            ?.isRainbow ??
-                        false
-                    ? AppThemeExtension.neutralControlForeground
-                    : null,
+          : Padding(
+              padding: const EdgeInsets.only(bottom: 80), // 避免与 MiniPlayer 重叠
+              child: maybeRainbowBorder(
+                context,
+                FloatingActionButton.extended(
+                  onPressed: _importEpub,
+                  icon: const Icon(Icons.add),
+                  label: const Text('导入书籍'),
+                  backgroundColor: Theme.of(context)
+                              .extension<AppThemeExtension>()
+                              ?.isRainbow ??
+                          false
+                      ? AppThemeExtension.neutralControlFill
+                      : null,
+                  foregroundColor: Theme.of(context)
+                              .extension<AppThemeExtension>()
+                              ?.isRainbow ??
+                          false
+                      ? AppThemeExtension.neutralControlForeground
+                      : null,
+                ),
+                borderRadius: const BorderRadius.all(Radius.circular(20)),
+                glowOpacity: AppThemeExtension.rainbowFlowGlowEmphasized,
               ),
-              borderRadius: const BorderRadius.all(Radius.circular(20)),
-              glowOpacity: AppThemeExtension.rainbowFlowGlowEmphasized,
             ),
-      bottomNavigationBar: MiniPlayerBar(
-        appState: widget.appState,
-        recentBook: recentBook,
-        recentProgress: recentProgress,
-        onOpenPlayer: (Book book, PlaybackProgress? resume) =>
-            _openBook(book, resumeOverride: resume),
-      ),
     );
   }
 
@@ -278,8 +324,8 @@ class BookshelfPageState extends State<BookshelfPage> {
                     const SizedBox(height: 8),
                     Text(
                       widget.appState.ttsReady
-                          ? '点击「导入书籍」，支持 EPUB / TXT。'
-                          : '点击「导入书籍」，支持 EPUB / TXT。\n语音模型未就绪，请到设置页检查。',
+                          ? '点击「导入书籍」，支持 EPUB / TXT / MOBI / DOCX / RTF / HTML。'
+                          : '点击「导入书籍」，支持 EPUB / TXT / MOBI / DOCX / RTF / HTML。\n语音模型未就绪，请到设置页检查。',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: scheme.onSurfaceVariant),
                     ),

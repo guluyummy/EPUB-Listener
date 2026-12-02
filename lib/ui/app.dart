@@ -117,6 +117,7 @@ class _EpubListenerAppState extends State<EpubListenerApp>
         final AppThemePalette palette =
             AppThemePalette.byIndex(widget.appState.themeColorIndex);
         return RainbowFlowController(
+          key: const ValueKey('rainbow_flow_global'),
           child: MaterialApp(
             title: '听书',
           debugShowCheckedModeBanner: false,

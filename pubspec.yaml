@@ -1,7 +1,7 @@
 name: epub_listener
 description: "个人自用的纯离线 EPUB 听书 App —— Kokoro-82M / sherpa-onnx 端侧 TTS"
 publish_to: "none"
-version: 1.0.0+66
+version: 1.0.0+79
 
 environment:
   sdk: ">=3.6.0 <4.0.0"
@@ -23,6 +23,8 @@ dependencies:
   charset: ^2.0.1
   flutter_math_fork: ^0.7.2
   # pdf_text: ^0.5.0  # 暂时移除：Android构建问题（jcenter已废弃）
+  archive: ^3.6.1  # ZIP 解压缩（DOCX、EPUB）
+  xml: ^6.6.1  # XML 解析（DOCX、HTML）
 
 dev_dependencies:
   flutter_test:

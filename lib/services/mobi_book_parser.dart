@@ -1,13 +1,18 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../exceptions/book_parser_exceptions.dart';
 import '../models/book.dart';
 import '../models/chapter_block.dart';
 import 'book_parser.dart';
+import 'common/chapter_splitter.dart';
+import 'common/file_format_validator.dart';
+import 'common/streaming_file_reader.dart';
 import 'text_processing.dart';
 
 /// MOBI 文件元数据
@@ -33,10 +38,35 @@ class _MobiMetadata {
 class MobiBookParser implements BookParser {
   @override
   Future<Book> parseBook(String filePath) async {
-    debugPrint('[MOBI] 开始解析: $filePath');
-    final Book book = await Isolate.run(() => _parseInIsolate(filePath));
-    debugPrint('[MOBI] 解析完成: ${book.title}, 章节数=${book.chapters.length}');
-    return book;
+    try {
+      debugPrint('[MOBI] 开始解析: $filePath');
+      final Book book = await Isolate.run(() => _parseInIsolate(filePath));
+      debugPrint('[MOBI] 解析完成: ${book.title}, 章节数=${book.chapters.length}');
+      return book;
+    } on FileSystemException catch (e) {
+      throw BookParserException(
+        userMessage: '无法访问文件',
+        filePath: filePath,
+        technicalDetail: e.message,
+        originalException: e,
+      );
+    } on FormatException catch (e) {
+      throw InvalidFormatException(
+        filePath: filePath,
+        message: '文件格式错误',
+        expectedFormat: 'MOBI',
+        technicalDetail: e.message,
+        originalException: e,
+      );
+    } catch (e, stack) {
+      debugPrint('[MOBI] 解析失败: $e\n$stack');
+      throw BookParserException(
+        userMessage: '解析失败',
+        filePath: filePath,
+        technicalDetail: e.toString(),
+        suggestedAction: '请确认文件未损坏，或联系开发者',
+      );
+    }
   }
 
   @override
@@ -200,12 +230,12 @@ class MobiBookParser implements BookParser {
                 fullNameLength > 0 &&
                 fullNameOffset + fullNameLength <= bytes.length) {
               try {
-                title = utf8.decode(
+                // 使用多编码尝试解码标题
+                title = _tryDecode(
                   bytes.sublist(
                     fullNameOffset,
                     fullNameOffset + fullNameLength,
                   ),
-                  allowMalformed: true,
                 ).trim();
               } catch (_) {
                 // 保持默认标题
@@ -242,8 +272,8 @@ class MobiBookParser implements BookParser {
 
     for (final Uint8List record in records) {
       try {
-        // 尝试 UTF-8 解码
-        String text = utf8.decode(record, allowMalformed: true);
+        // 尝试多种编码解码
+        String text = _tryDecode(record);
 
         // 移除 HTML 标签（MOBI 可能包含简单的 HTML）
         text = text.replaceAll(RegExp(r'<[^>]+>'), ' ');
@@ -262,6 +292,26 @@ class MobiBookParser implements BookParser {
     }
 
     return buffer.toString();
+  }
+
+  /// 尝试多种编码解码
+  static String _tryDecode(Uint8List bytes) {
+    // 1. 尝试 UTF-8
+    try {
+      final String text = utf8.decode(bytes, allowMalformed: false);
+      // 检查是否有乱码字符
+      if (!text.contains('�')) {
+        return text;
+      }
+    } catch (_) {}
+
+    // 2. 尝试 Latin1（许多英文 MOBI 使用此编码）
+    try {
+      return latin1.decode(bytes);
+    } catch (_) {}
+
+    // 3. fallback 到 UTF-8 允许错误
+    return utf8.decode(bytes, allowMalformed: true);
   }
 
   /// 自动分章（复用 TXT 的逻辑）

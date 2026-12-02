@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/app_state.dart';
@@ -70,82 +72,89 @@ class MiniPlayerBar extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
           child: maybeRainbowBorder(
             context,
-            Material(
-              elevation: 2,
-              color: rainbowTheme
-                  ? AppThemeExtension.neutralControlFill
-                  : scheme.secondaryContainer,
+            ClipRRect(
               borderRadius: BorderRadius.circular(16),
-              clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => onOpenPlayer(targetBook, openResume),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                child: Row(
-                  children: <Widget>[
-                    BookCover(
-                      filePath: targetBook.filePath,
-                      title: targetBook.title,
-                      width: 40,
-                      height: 48,
-                      borderRadius: 6,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                child: Material(
+                  elevation: 2,
+                  color: rainbowTheme
+                      ? AppThemeExtension.neutralControlFill.withValues(alpha: 0.95)
+                      : scheme.secondaryContainer.withValues(alpha: 0.95),
+                  borderRadius: BorderRadius.circular(16),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => onOpenPlayer(targetBook, openResume),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Row(
                         children: <Widget>[
-                          Text(
-                            targetBook.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: scheme.onSecondaryContainer,
+                          BookCover(
+                            filePath: targetBook.filePath,
+                            title: targetBook.title,
+                            width: 40,
+                            height: 48,
+                            borderRadius: 6,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  targetBook.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: scheme.onSecondaryContainer,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  chapterProgressText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: scheme.onSecondaryContainer
+                                        .withValues(alpha: 0.85),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            chapterProgressText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: scheme.onSecondaryContainer
-                                  .withValues(alpha: 0.85),
+                          const SizedBox(width: 8),
+                          IconButton.filled(
+                            style: IconButton.styleFrom(
+                              backgroundColor: scheme.primary,
+                              foregroundColor: scheme.onPrimary,
+                            ),
+                            onPressed: () {
+                              if (isCurrentActive) {
+                                handler.togglePlayPause();
+                              } else {
+                                onOpenPlayer(targetBook, openResume);
+                              }
+                            },
+                            tooltip: isPlaying ? '暂停' : '播放',
+                            icon: Icon(
+                              isPlaying ? Icons.pause : Icons.play_arrow,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    IconButton.filled(
-                      style: IconButton.styleFrom(
-                        backgroundColor: scheme.primary,
-                        foregroundColor: scheme.onPrimary,
-                      ),
-                      onPressed: () {
-                        if (isCurrentActive) {
-                          handler.togglePlayPause();
-                        } else {
-                          onOpenPlayer(targetBook, openResume);
-                        }
-                      },
-                      tooltip: isPlaying ? '暂停' : '播放',
-                      icon: Icon(
-                        isPlaying ? Icons.pause : Icons.play_arrow,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
                 ),
               ),
             ),
+            borderRadius: const BorderRadius.all(Radius.circular(16)),
           ),
         );
       },

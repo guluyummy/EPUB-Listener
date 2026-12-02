@@ -94,16 +94,14 @@ class RainbowFlowEffect extends StatelessWidget {
       animation: animation,
       child: child,
       builder: (BuildContext context, Widget? child) {
-        return RepaintBoundary(
-          child: CustomPaint(
-            foregroundPainter: _RainbowBorderPainter(
-              progress: animation.value,
-              borderRadius: borderRadius,
-              borderWidth: borderWidth,
-              glowOpacity: glowOpacity,
-            ),
-            child: child,
+        return CustomPaint(
+          foregroundPainter: _RainbowBorderPainter(
+            progress: animation.value,
+            borderRadius: borderRadius,
+            borderWidth: borderWidth,
+            glowOpacity: glowOpacity,
           ),
+          child: child,
         );
       },
     );
@@ -127,23 +125,31 @@ class _RainbowBorderPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final RRect outer = borderRadius.toRRect(Offset.zero & size);
     final Rect bounds = outer.outerRect;
-    // 只旋转渐变起点角度，圆角矩形的几何位置保持不动。
+
+    // 计算旋转角度：从顶部开始，顺时针旋转
     final double angle = -math.pi / 2 + progress * math.pi * 2;
 
+    // 获取颜色列表（不包含首尾重复）
+    const List<Color> colors = AppThemeExtension.rainbowFlowColors;
+    final List<Color> glowColors = colors
+        .map((Color color) => color.withValues(alpha: glowOpacity))
+        .toList(growable: false);
+
+    // 使用 TileMode.repeated 自动循环，不需要重复首尾颜色
     final SweepGradient borderGradient = SweepGradient(
       center: Alignment.center,
       startAngle: angle,
       endAngle: angle + math.pi * 2,
-      colors: AppThemeExtension.rainbowFlowColors,
+      colors: colors,
+      tileMode: TileMode.repeated,
     );
-    final List<Color> glowColors = AppThemeExtension.rainbowFlowColors
-        .map((Color color) => color.withValues(alpha: glowOpacity))
-        .toList(growable: false);
+
     final SweepGradient glowGradient = SweepGradient(
       center: Alignment.center,
       startAngle: angle,
       endAngle: angle + math.pi * 2,
       colors: glowColors,
+      tileMode: TileMode.repeated,
     );
 
     final Paint glowPaint = Paint()
@@ -168,6 +174,11 @@ class _RainbowBorderPainter extends CustomPainter {
         oldDelegate.borderRadius != borderRadius ||
         oldDelegate.borderWidth != borderWidth ||
         oldDelegate.glowOpacity != glowOpacity;
+  }
+
+  @override
+  bool shouldRebuildSemantics(covariant _RainbowBorderPainter oldDelegate) {
+    return false;
   }
 }
 
