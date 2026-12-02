@@ -1,10 +1,40 @@
 # EPUB Listener
 
-一款专为沉浸式听书打造的跨平台 **EPUB / TXT 有声阅读器**，使用 **Flutter** 构建，采用克制的 **Material Design 3（Pixel 鼠尾草灰绿深色系）**&#8203; 界面设计。内置端侧离线 **Matcha** 轻量语音引擎，同时支持连接自建 GPU 语音合成后端，兼顾零延迟离线可用性与高拟真云端音质。
+一款专为沉浸式听书打造的跨平台 **多格式电子书有声阅读器**，使用 **Flutter** 构建，采用克制的 **Material Design 3（Pixel 鼠尾草灰绿深色系）**&#8203; 界面设计。内置端侧离线 **Matcha** 轻量语音引擎，同时支持连接自建 GPU 语音合成后端，兼顾零延迟离线可用性与高拟真云端音质。
 
-> **适用版本：** v62（`pubspec.yaml: 1.0.0+53`）
+**支持格式**: EPUB / TXT / MOBI / AZW / PDF
+
+> **适用版本：** v62（`pubspec.yaml: 1.0.0+62`）
 > **客户端形态：** Flutter 3.50 / Dart 3.6，一套代码覆盖 iOS、Android、macOS、Windows
 > **安装包：** `听书_v62_unsigned.ipa`（约 144 MB，未签名）
+
+---
+
+## 支持的文档格式
+
+| 格式 | 扩展名 | 支持状态 | 特性说明 |
+| :--- | :--- | :--- | :--- |
+| **EPUB** | `.epub` | ✅ 完整支持 | 电子书标准格式，支持章节结构、HTML 渲染、LaTeX 公式、元数据提取 |
+| **TXT** | `.txt` | ✅ 完整支持 | 纯文本格式，自动识别编码（UTF-8/UTF-16/GBK），智能章节切分 |
+| **MOBI** | `.mobi` | ✅ 完整支持 | Mobipocket 格式，提取纯文本内容、元数据、自动分章 |
+| **AZW** | `.azw`, `.azw3` | ✅ 完整支持 | Amazon Kindle 格式，同 MOBI 处理（需先去除 DRM） |
+| **PDF** | `.pdf` | ✅ 文本型支持 | 提取文本内容、章节识别、段落切分（不支持扫描版 PDF） |
+
+### 格式特别说明
+
+**MOBI/AZW 格式**：
+- 自动提取书名、作者等元数据
+- 智能识别中英文章节标题
+- 仅提取纯文本，不保留复杂排版、图片、表格
+- DRM 加密的 Kindle 书籍需先使用 Calibre 等工具去除保护
+- 适合小说、纯文本类电子书
+
+**PDF 格式**：
+- **仅支持文本型 PDF**（可复制文字的 PDF 文档）
+- **不支持扫描版 PDF**（图片型 PDF，会提示用户）
+- 自动识别多种章节标题格式（中英文 + 数字编号）
+- 段落智能切分和文本清洗
+- 推荐用于论文、报告、教材等文档听读
 
 ---
 
@@ -66,6 +96,8 @@
 - **客户端**：Flutter 3.x + Dart 3.6，状态管理为 `ChangeNotifier` + `ValueNotifier`，无重型状态框架。
 - **EPUB 解析**：`epubx` 提取章节与正文，`html` 剥离标签，自研 `SentenceSplitter` 做中英分句与长句二次切分。
 - **TXT 解析**：`charset` 自动识别 UTF-8 / UTF-16 / GBK；正则识别中英文章节标题，无明显章节标识时按 5000 字自动分段。
+- **MOBI/AZW 解析**：基于 PDB (PalmDB) 格式解析，提取 MOBI 头元数据和文本记录，自动分章与文本清洗。
+- **PDF 解析**：`pdf_text` 提取文本内容，多模式章节识别（中英文标题 + 数字编号），段落智能切分。
 - **端侧推理**：`sherpa_onnx`（Matcha 声学模型 + Vocos 16 kHz 声码器），纯本地文本正则化与梅尔频谱合成。
 - **播放**：`just_audio` + `audio_service`，配合 `DualPlayerController`、`WavCacheCoordinator`、`ChapterCacheManager` 与 `PlaybackProgressCoordinator`。
 - **公式渲染**：`flutter_math_fork`。
@@ -130,7 +162,7 @@
 
 #### 模式 A：本地离线听书（推荐日常通勤）
 
-1. 打开 App，在「我的书架」点击 **导入书籍**，选择本地 `.epub` 或 `.txt` 文件。
+1. 打开 App，在「我的书架」点击 **导入书籍**，选择本地电子书文件（`.epub` / `.txt` / `.mobi` / `.azw` / `.pdf`）。
 2. 进入底部 **设置** Tab，将 **引擎模式** 切换为 **`Matcha`**。
 3. 无需配置任何网络地址，返回书架点击书籍即可开始离线朗读。
 
@@ -183,7 +215,12 @@
 epub_listener/
 ├── lib/
 │   ├── models/              # AppState、书籍/段落块、进度、引擎与 API 配置
-│   ├── services/            # EPUB/TXT 解析、TTS Isolate、播放、缓存、进度协调
+│   ├── services/            # 格式解析（EPUB/TXT/MOBI/PDF）、TTS Isolate、播放、缓存、进度协调
+│   │   ├── epub_service.dart           # 统一解析服务（格式分发）
+│   │   ├── epub_book_parser.dart       # EPUB 解析器
+│   │   ├── txt_book_parser.dart        # TXT 解析器
+│   │   ├── mobi_book_parser.dart       # MOBI/AZW 解析器（新增）
+│   │   └── pdf_book_parser.dart        # PDF 解析器（新增）
 │   ├── ui/
 │   │   ├── pages/           # 书架、播放、设置、主壳层
 │   │   ├── widgets/         # 阅读块视图、播控栏、引擎卡、设置分区
@@ -195,6 +232,7 @@ epub_listener/
 ├── ios/ android/ macos/ windows/
 ├── installer/  scripts/     # 打包与安装脚本
 ├── docs/                    # 设计与迭代文档
+│   └── 格式支持扩展-v62.md  # 多格式支持文档（新增）
 └── README.md
 ```
 
