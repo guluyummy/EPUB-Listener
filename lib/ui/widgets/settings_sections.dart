@@ -1,0 +1,321 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../models/app_state.dart';
+import '../../utils/wav_util.dart';
+import '../app.dart';
+import '../theme/app_theme.dart';
+import 'tts_engine_card.dart';
+
+export 'tts_engine_card.dart' show SettingsLeadingIcon, TtsEngineCard;
+
+/// 设置页「界面配色（Material 3）」选择卡片。
+class ThemePaletteCard extends StatelessWidget {
+  const ThemePaletteCard({
+    super.key,
+    required this.appState,
+  });
+
+  final AppState appState;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final int selectedIndex = appState.themeColorIndex;
+
+    return Card.filled(
+      elevation: 0,
+      color: scheme.surfaceContainer,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide.none,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+        child: SizedBox(
+          height: 76,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: AppThemePalette.presets.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (BuildContext context, int index) {
+              final AppThemePalette preset = AppThemePalette.presets[index];
+              final bool selected = index == selectedIndex;
+              final bool isDark = Theme.of(context).brightness == Brightness.dark;
+              return InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => appState.setThemeColorIndex(index),
+                child: SizedBox(
+                  width: 56,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      SizedBox(
+                        width: 46,
+                        height: 46,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          padding: const EdgeInsets.all(3.0),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: selected
+                                ? Border.all(
+                                    color: scheme.primary,
+                                    width: 2.0,
+                                  )
+                                : null,
+                          ),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.18)
+                                    : Colors.black.withValues(alpha: 0.14),
+                                width: 1.0,
+                              ),
+                              color: preset.isRainbow ? null : preset.previewColor,
+                              gradient: preset.isRainbow
+                                  ? const SweepGradient(
+                                      colors: <Color>[
+                                        Color(0xFF4285F4),
+                                        Color(0xFF34A853),
+                                        Color(0xFFFBBC05),
+                                        Color(0xFFEA4335),
+                                        Color(0xFF4285F4),
+                                      ],
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        preset.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.2,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.normal,
+                          color: selected
+                              ? scheme.primary
+                              : scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 设置页「阅读与性能」卡片：字号、CPU 推理线程数、音频缓存管理。
+class ReaderPerformanceCard extends StatelessWidget {
+  const ReaderPerformanceCard({
+    super.key,
+    required this.appState,
+    required this.cacheCount,
+    required this.cacheBytes,
+    required this.onClearCache,
+  });
+
+  final AppState appState;
+  final int cacheCount;
+  final int cacheBytes;
+  final VoidCallback onClearCache;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final String cacheSizeMb = (cacheBytes / (1024 * 1024)).toStringAsFixed(1);
+
+    return Card.filled(
+      elevation: 0,
+      color: scheme.surfaceContainer,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          children: <Widget>[
+            ListTile(
+              leading: const SettingsLeadingIcon(Icons.text_fields_outlined),
+              title: const Text('正文字号'),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<double>(
+                    showSelectedIcon: false,
+                    segments: const <ButtonSegment<double>>[
+                      ButtonSegment<double>(value: 15.0, label: Text('小')),
+                      ButtonSegment<double>(value: 17.0, label: Text('中')),
+                      ButtonSegment<double>(value: 20.0, label: Text('大')),
+                      ButtonSegment<double>(value: 23.0, label: Text('特大')),
+                    ],
+                    selected: <double>{appState.fontSize},
+                    onSelectionChanged: (Set<double> value) {
+                      appState.setFontSize(value.first);
+                    },
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            ListTile(
+              leading:
+                  const SettingsLeadingIcon(Icons.chrome_reader_mode_outlined),
+              title: const Text('阅读视图'),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: const <ButtonSegment<bool>>[
+                      ButtonSegment<bool>(value: false, label: Text('单句模式')),
+                      ButtonSegment<bool>(value: true, label: Text('整篇阅读')),
+                    ],
+                    selected: <bool>{appState.readerMode},
+                    onSelectionChanged: (Set<bool> value) {
+                      appState.setReaderMode(value.first);
+                    },
+                  ),
+                ),
+              ),
+            ),
+            if (!appState.apiConfig.isApiMode) ...<Widget>[
+              const SizedBox(height: 4),
+              ListTile(
+                leading: const SettingsLeadingIcon(Icons.memory_outlined),
+                title: const Text('CPU 推理线程'),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<int>(
+                      showSelectedIcon: false,
+                      segments: const <ButtonSegment<int>>[
+                        ButtonSegment<int>(value: 2, label: Text('2 核')),
+                        ButtonSegment<int>(value: 4, label: Text('4 核')),
+                        ButtonSegment<int>(value: 6, label: Text('6 核')),
+                        ButtonSegment<int>(value: 8, label: Text('8 核')),
+                      ],
+                      selected: <int>{
+                        const <int>{2, 4, 6, 8}.contains(appState.numThreads)
+                            ? appState.numThreads
+                            : 4,
+                      },
+                      onSelectionChanged: (Set<int> value) {
+                        appState.setNumThreads(value.first);
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            if (!appState.apiConfig.isApiMode) ...<Widget>[
+              const SizedBox(height: 4),
+              ListTile(
+                leading: const SettingsLeadingIcon(Icons.graphic_eq_outlined),
+                title: const Text('音质处理'),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      SegmentedButton<AudioDenoiseLevel>(
+                        showSelectedIcon: false,
+                        style: SegmentedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        segments: const <ButtonSegment<AudioDenoiseLevel>>[
+                          ButtonSegment<AudioDenoiseLevel>(
+                            value: AudioDenoiseLevel.off,
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text('关闭去噪', maxLines: 1),
+                            ),
+                          ),
+                          ButtonSegment<AudioDenoiseLevel>(
+                            value: AudioDenoiseLevel.light,
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text('轻度去噪', maxLines: 1),
+                            ),
+                          ),
+                          ButtonSegment<AudioDenoiseLevel>(
+                            value: AudioDenoiseLevel.deep,
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text('深度降噪', maxLines: 1),
+                            ),
+                          ),
+                        ],
+                        selected: <AudioDenoiseLevel>{appState.denoiseLevel},
+                        onSelectionChanged: (Set<AudioDenoiseLevel> value) {
+                          appState.setDenoiseLevel(value.first);
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        switch (appState.denoiseLevel) {
+                          AudioDenoiseLevel.off => '保留原始合成输出，仅做增益与淡入淡出',
+                          AudioDenoiseLevel.light => '轻度去除高频嘶声，保留字间气声与连读',
+                          AudioDenoiseLevel.deep => '强力压制句间底噪，适合安静环境',
+                        },
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 4),
+            SwitchListTile(
+              secondary: const SettingsLeadingIcon(Icons.speed_outlined),
+              title: const Text('合成速率浮窗'),
+              subtitle: Text(
+                '在播放页显示实时 token/s 与合成耗时',
+                style: TextStyle(
+                    fontSize: 13, height: 1.35, color: scheme.onSurfaceVariant),
+              ),
+              value: appState.showPerfOverlay,
+              onChanged: appState.setShowPerfOverlay,
+            ),
+            const SizedBox(height: 4),
+            ListTile(
+              leading: const SettingsLeadingIcon(Icons.storage_outlined),
+              title: const Text('音频缓存'),
+              subtitle: Text(
+                '$cacheCount 个文件 · $cacheSizeMb MB',
+                style: TextStyle(
+                    fontSize: 13, height: 1.35, color: scheme.onSurfaceVariant),
+              ),
+              trailing: PillActionButton(
+                label: '清空',
+                onPressed: cacheCount > 0 ? onClearCache : null,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

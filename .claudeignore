@@ -1,0 +1,11 @@
+build/
+.dart_tool/
+ios/Pods/
+ios/build/
+assets/
+*.ipa
+*.log
+*.onnx
+*.bin
+._*
+.DS_Store

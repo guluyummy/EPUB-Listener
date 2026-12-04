@@ -1,0 +1,62 @@
+name: Build All Platforms
+
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze lib/ui/ test/architecture_invariants_test.dart test/ui/dark_theme_ui_fixes_test.dart
+      - run: flutter test test/architecture_invariants_test.dart test/ui/dark_theme_ui_fixes_test.dart
+      - run: cd ios && pod install && cd ..
+      - run: flutter build ipa --no-codesign
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: build/ios/archive/
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+      - run: flutter pub get
+      - run: cd macos && pod install && cd ..
+      - run: flutter build macos --release
+      - run: brew install create-dmg
+      - run: |
+          create-dmg --volname "EPUB Listener v88" \
+            --window-pos 200 120 \
+            --window-size 800 400 \
+            --app-drop-link 600 185 \
+            "epub_listener_v88.dmg" \
+            "build/macos/Build/Products/Release/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: "*.dmg"

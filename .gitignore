@@ -1,0 +1,37 @@
+# Build artifacts and large files
+*.ipa
+*.onnx
+*.zip
+*.apk
+*.aab
+
+# Flutter/Dart build outputs
+build/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+
+# IDE
+.vscode/
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+
+# macOS
+.DS_Store
+._*
+
+# Sensitive data
+*.env
+*.key
+**/secrets/
+**/api_keys/
+
+# Models and large assets (exceeds 50MB)
+assets/models/**/*.onnx
+assets/models/**/*.bin
