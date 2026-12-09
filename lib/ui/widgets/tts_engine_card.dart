@@ -122,21 +122,12 @@ class TtsEngineCard extends StatelessWidget {
                 ),
               ),
             if (config.isApiMode)
-              ListTile(
-                leading: const SettingsLeadingIcon(Icons.cloud_outlined),
-                title: const Text(
+              const ListTile(
+                leading: SettingsLeadingIcon(Icons.cloud_outlined),
+                title: Text(
                   '在线语音合成',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  '支持自建 mlx-audio / OpenAI / 百炼接口 · 自动附加 Bearer 鉴权',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 13,
-                      height: 1.35,
-                      color: scheme.onSurfaceVariant),
                 ),
               ),
             if (config.isApiMode) ...<Widget>[

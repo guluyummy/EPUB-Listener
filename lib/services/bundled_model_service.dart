@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../models/kokoro_model_config.dart';
+
 /// 内置模型安装器。
 ///
 /// APK 里带着 Kokoro-82M int8 全套文件（约 192MB），但 sherpa-onnx 的原生侧
@@ -21,7 +23,7 @@ class BundledModelService {
 
   /// 内置模型版本号：换模型包时改这里，会触发重新安装。
   static const String matchaBundledVersion =
-      'matcha-icefall-zh-en+vocos16k+official-espeak+enlex';
+      'matcha-icefall-zh-en+vocos16k+official-espeak+enlex+v2';
 
   static const String _markerName = '.bundled_version';
 
@@ -79,8 +81,9 @@ class BundledModelService {
     if (await marker.exists()) {
       final String installed = (await marker.readAsString()).trim();
       final bool extraOk = switch (folderName) {
-        'matcha' =>
-          await File(p.join(target.path, 'espeak-ng-data', 'phontab')).exists(),
+        'matcha' => KokoroModelConfig.isMatchaReady(target.path) &&
+            await File(p.join(target.path, 'espeak-ng-data', 'phontab'))
+                .exists(),
         _ => true,
       };
       if (installed == version && extraOk) {

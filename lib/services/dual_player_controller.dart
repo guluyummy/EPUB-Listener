@@ -29,6 +29,7 @@ class DualPlayerController {
   final void Function(Duration? duration) onActiveDuration;
 
   int _activeSlot = 0;
+  int _preloadGeneration = 0;
   int? _preloadedChapter;
   int? _preloadedIndex;
   String? _preloadedPath;
@@ -78,6 +79,11 @@ class DualPlayerController {
   Future<void> stop() => _activePlayer.stop();
 
   Future<void> seek(Duration position) => _activePlayer.seek(position);
+
+  /// 当前激活播放器的播放位置与音频总时长。
+  /// 用于在收到 completed 时校验「是否真的播到末尾」，防止提前判定导致尾句被吞。
+  Duration get activePosition => _activePlayer.position;
+  Duration? get activeDuration => _activePlayer.duration;
 
   /// 同步激活槽位（以及已预加载的备用槽位）的倍速。
   Future<void> setSpeed(double speed) async {
@@ -149,6 +155,7 @@ class DualPlayerController {
 
   /// 清空当前预加载记录（抢占或未命中时调用）。
   void clearPreload() {
+    _preloadGeneration++;
     _preloadedChapter = null;
     _preloadedIndex = null;
     _preloadedPath = null;
@@ -166,29 +173,38 @@ class DualPlayerController {
     final AudioPlayer? standby = _inactivePlayer;
     if (standby == null || !isEpochValid()) return;
 
+    final int gen = ++_preloadGeneration;
     _preloadedChapter = chapterIndex;
     _preloadedIndex = nextIndex;
     _preloadedPath = null;
 
+    bool isStillCurrent() =>
+        isEpochValid() &&
+        gen == _preloadGeneration &&
+        identical(standby, _inactivePlayer);
+
     final Future<void> task = () async {
       try {
         final String nextPath = await synthesizePath();
-        if (!isEpochValid() || !await File(nextPath).exists()) return;
+        if (!isStillCurrent() || !await File(nextPath).exists()) return;
         if (standby.processingState != ProcessingState.idle) {
           await standby.stop();
         }
+        if (!isStillCurrent()) return;
         await standby.setFilePath(nextPath);
-        if (!isEpochValid()) return;
+        if (!isStillCurrent()) return;
         if ((speed - 1.0).abs() > 0.01) {
           await standby.setSpeed(speed);
         }
-        if (isEpochValid() &&
+        if (isStillCurrent() &&
             _preloadedChapter == chapterIndex &&
             _preloadedIndex == nextIndex) {
           _preloadedPath = nextPath;
         }
       } catch (e) {
-        if (_preloadedChapter == chapterIndex && _preloadedIndex == nextIndex) {
+        if (gen == _preloadGeneration &&
+            _preloadedChapter == chapterIndex &&
+            _preloadedIndex == nextIndex) {
           _preloadedPath = null;
         }
         debugPrint('[Audio] Ping-Pong 预加载句#$nextIndex 跳过: $e');

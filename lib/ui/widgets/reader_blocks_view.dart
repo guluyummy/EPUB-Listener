@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/chapter_block.dart';
@@ -15,12 +16,14 @@ class ReaderBlocksView extends StatefulWidget {
     required this.currentIndex,
     required this.onTap,
     this.fontSize = 17.0,
+    this.locateTrigger,
   });
 
   final List<ChapterBlock> blocks;
   final ValueNotifier<int> currentIndex;
   final ValueChanged<int> onTap;
   final double fontSize;
+  final ValueListenable<int>? locateTrigger;
 
   @override
   State<ReaderBlocksView> createState() => _ReaderBlocksViewState();
@@ -40,6 +43,7 @@ class _ReaderBlocksViewState extends State<ReaderBlocksView> {
     _rebuildIndex();
     _activeBlockNotifier.value = _activeBlock(widget.currentIndex.value);
     widget.currentIndex.addListener(_onIndexChanged);
+    widget.locateTrigger?.addListener(_onLocateRequested);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _scrollToActive(animate: false);
     });
@@ -48,6 +52,10 @@ class _ReaderBlocksViewState extends State<ReaderBlocksView> {
   @override
   void didUpdateWidget(covariant ReaderBlocksView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.locateTrigger != widget.locateTrigger) {
+      oldWidget.locateTrigger?.removeListener(_onLocateRequested);
+      widget.locateTrigger?.addListener(_onLocateRequested);
+    }
     if (oldWidget.blocks != widget.blocks ||
         oldWidget.currentIndex != widget.currentIndex) {
       if (oldWidget.currentIndex != widget.currentIndex) {
@@ -65,9 +73,16 @@ class _ReaderBlocksViewState extends State<ReaderBlocksView> {
   @override
   void dispose() {
     widget.currentIndex.removeListener(_onIndexChanged);
+    widget.locateTrigger?.removeListener(_onLocateRequested);
     _activeBlockNotifier.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onLocateRequested() {
+    if (!mounted) return;
+    _activeBlockNotifier.value = _activeBlock(widget.currentIndex.value);
+    _scrollToActive(animate: true);
   }
 
   void _rebuildIndex() {

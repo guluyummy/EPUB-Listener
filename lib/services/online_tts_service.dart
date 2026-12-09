@@ -46,11 +46,20 @@ class OnlineTtsService {
     return uri;
   }
 
+  /// 在线音频缓存格式版本。
+  ///
+  /// 重要：网关会把 App 填写的 model / voice 改写成服务端实际模型与音色，
+  /// 导致缓存键无法反映真正用于合成的配置。换模型/音色或修复编码问题后，
+  /// 旧缓存仍会被命中，用户听到的还是旧音频（历史遗留的流式残缺 MP3 更会
+  /// 直接表现为段落尾句被吞）。改动影响音频内容的逻辑时必须 bump 此版本。
+  static const String cacheFormatVersion = 'v6-zonos3-fastchunk';
+
   static AudioCacheProfile cacheProfile(TtsApiConfig config) => (
         engine: 'api',
         speaker: 0,
         speed: 1.0,
         variant: <String>[
+          cacheFormatVersion,
           config.provider.name,
           resolveEndpointUri(config).toString(),
           config.model.trim(),
@@ -125,6 +134,7 @@ class OnlineTtsService {
     required String bookId,
     required int chapterIndex,
     required int sentenceIndex,
+    bool highPriority = false,
   }) async {
     if (!config.isApiReady) {
       throw StateError('在线 TTS 配置不完整，请先填写接口地址、API Key、模型与音色');
@@ -148,9 +158,15 @@ class OnlineTtsService {
       uri: uri,
       text: text,
       config: config,
+      highPriority: highPriority,
     );
 
     final bool isWav = _looksLikeWav(audioBytes);
+    if (!isWav && !_mp3LooksComplete(audioBytes)) {
+      // 抢占/取消可能让服务端返回被截断的 MP3。绝不能把它写进缓存，
+      // 否则下次命中就是永久性的「段落尾句吞字」。抛错交由上层重试。
+      throw const FormatException('在线 TTS 返回的 MP3 不完整，已丢弃并重试');
+    }
     final File outFile = File(p.setExtension(path, isWav ? '.wav' : '.mp3'));
     await WavCacheNaming.writeAudio(outFile, audioBytes);
     debugPrint(
@@ -285,7 +301,7 @@ class OnlineTtsService {
             buildRequestBody(
               text: text,
               config: config,
-              stream: config.provider == TtsApiProvider.openai,
+              stream: false,
             ),
           ),
         ),
@@ -355,6 +371,38 @@ class OnlineTtsService {
     } finally {
       _activeRequests.remove(request);
     }
+  }
+
+  /// 粗略但保守地判断 MP3 是否可用作缓存：
+  /// - 长度过短（< 1.5KB，约 0.1 秒）直接拒绝；
+  /// - 开头必须是合法 MPEG 帧同步字（跳过 ID3v2）；
+  /// - 出现重复的 ID3v2 头说明是旧版「流式分块各自编码后拼接」的产物，
+  ///   这种文件在块边界会爆音/截断，一律拒绝。
+  /// 宁可偶尔多合成一次，也不能把坏文件写进缓存造成永久性吞字。
+  static bool _mp3LooksComplete(List<int> bytes) {
+    if (bytes.length < 1500) return false;
+    int start = 0;
+    if (bytes.length > 10 &&
+        bytes[0] == 0x49 &&
+        bytes[1] == 0x44 &&
+        bytes[2] == 0x33) {
+      final int size = ((bytes[6] & 0x7f) << 21) |
+          ((bytes[7] & 0x7f) << 14) |
+          ((bytes[8] & 0x7f) << 7) |
+          (bytes[9] & 0x7f);
+      start = 10 + size;
+    }
+    // 前 1KB 内再次出现 "ID3" 视为分块拼接的旧格式。
+    int id3Hits = 0;
+    final int scanEnd = bytes.length < 1024 ? bytes.length : 1024;
+    for (int i = 0; i + 3 <= scanEnd; i++) {
+      if (bytes[i] == 0x49 && bytes[i + 1] == 0x44 && bytes[i + 2] == 0x33) {
+        id3Hits++;
+      }
+    }
+    if (id3Hits > 1) return false;
+    if (start + 4 > bytes.length) return false;
+    return bytes[start] == 0xFF && (bytes[start + 1] & 0xE0) == 0xE0;
   }
 
   static bool _looksLikeWav(List<int> bytes) {

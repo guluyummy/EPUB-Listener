@@ -146,9 +146,14 @@ class AppState extends ChangeNotifier {
             _setBootStage('准备内置 Matcha 模型 $done/$total'),
       );
 
+      final String? validCustomDir = (savedModelDir != null &&
+              savedModelDir.isNotEmpty &&
+              KokoroModelConfig.isMatchaReady(savedModelDir))
+          ? savedModelDir
+          : null;
       _engine = EngineSelection(
         mode: _apiConfig.mode,
-        customDir: savedModelDir,
+        customDir: validCustomDir,
         matchaDir:
             (matchaDir != null && KokoroModelConfig.isMatchaReady(matchaDir))
                 ? matchaDir
@@ -264,10 +269,16 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 读取某本书某章节的句子（Isolate）。
+  static const int _maxCachedChapters = 6;
+  final Map<String, List<ChapterBlock>> _chapterBlocksCache =
+      <String, List<ChapterBlock>>{};
+
   /// 读取章节排版块（渲染层使用）。
   ///
-  /// 每块保留段落/标题/公式的原始结构，块内句子顺序与全章朗读索引一致。
+  /// - 屏幕始终按自然段落（[ChapterBlock]）展示，绝不跨段合并或打碎段落；
+  /// - 在线模式下仅在段内调用 [OnlineTextChunker.rechunkForOnline] 细化服务端朗读分片，
+  ///   将首句延迟压缩 2 倍以上，同时避免自回归模型长句早停；
+  /// - 内置 6 章内存 LRU 缓存，消除切章时 AudioHandler 与 PlayerPage 重复解析同一 EPUB。
   Future<List<ChapterBlock>> loadChapterBlocks({
     required Book book,
     required int chapterIndex,
@@ -275,6 +286,14 @@ class AppState extends ChangeNotifier {
     if (chapterIndex < 0 || chapterIndex >= book.chapters.length) {
       return const <ChapterBlock>[];
     }
+    final String cacheKey =
+        '${book.id}_${chapterIndex}_${_apiConfig.isApiMode ? "api" : "local"}';
+    final List<ChapterBlock>? cached = _chapterBlocksCache.remove(cacheKey);
+    if (cached != null) {
+      _chapterBlocksCache[cacheKey] = cached;
+      return cached;
+    }
+
     final List<ChapterBlock> raw = await _epub.readChapterBlocks(
       filePath: book.filePath,
       chapter: book.chapters[chapterIndex],
@@ -287,10 +306,16 @@ class AppState extends ChangeNotifier {
         blocks.add(ChapterBlock(sentences: sentences));
       }
     }
-    if (_apiConfig.isApiMode) {
-      return OnlineTextChunker.mergeBlocks(blocks);
+
+    final List<ChapterBlock> finalBlocks = _apiConfig.isApiMode
+        ? OnlineTextChunker.rechunkForOnline(blocks)
+        : blocks;
+
+    _chapterBlocksCache[cacheKey] = finalBlocks;
+    while (_chapterBlocksCache.length > _maxCachedChapters) {
+      _chapterBlocksCache.remove(_chapterBlocksCache.keys.first);
     }
-    return blocks;
+    return finalBlocks;
   }
 
   Future<List<String>> loadChapterSentences({
@@ -310,6 +335,9 @@ class AppState extends ChangeNotifier {
   Future<void> removeBook(String bookId) async {
     await audioHandler.clearBookIfActive(bookId);
     await _storage.removeBook(bookId);
+    _chapterBlocksCache.removeWhere(
+      (String key, List<ChapterBlock> _) => key.startsWith('${bookId}_'),
+    );
     _books = _books.where((Book b) => b.id != bookId).toList();
     notifyListeners();
   }

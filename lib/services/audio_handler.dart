@@ -148,8 +148,17 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   int get _chapterIndex => _queue.chapterIndex;
   int get _epoch => _queue.epoch;
   bool get _shouldAutoAdvance => _queue.shouldAutoAdvance;
-  set _shouldAutoAdvance(bool value) => _queue.shouldAutoAdvance = value;
+  set _shouldAutoAdvance(bool value) {
+    _queue.shouldAutoAdvance = value;
+    // 关闭自动续播时清空起播时刻，避免下一句复用上一句的起播时间。
+    if (!value) _playStartedAt = null;
+  }
   int? _completingEpoch;
+
+  /// 本句真正开始播放的时刻。completed 到来时若距起播过短，
+  /// 说明是切源瞬间旧播放器残留的事件——据此续播会把本句尾句切走。
+  /// 只依赖墙钟时间判断，不依赖 activeDuration（切源后它可能滞后于上一句）。
+  DateTime? _playStartedAt;
 
   Future<List<String>> Function(Book book, int chapterIndex)? _chapterLoader;
   AudioDenoiseLevel _denoiseLevel = AudioDenoiseLevel.light;
@@ -162,6 +171,7 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   void setDenoiseLevel(AudioDenoiseLevel level) {
     if (_denoiseLevel == level) return;
     _denoiseLevel = level;
+    _shouldAutoAdvance = false;
     _queue.bumpEpoch();
     _cancelPrefetch();
     _wavCache.clearMemory();
@@ -179,6 +189,7 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   void updateApiConfig(TtsApiConfig config) {
     final bool modeChanged = _apiConfig.mode != config.mode;
     _apiConfig = config;
+    _shouldAutoAdvance = false;
     _queue.bumpEpoch();
     _cancelPrefetch();
     _wavCache.clearMemory();
@@ -236,6 +247,7 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     required int sentenceIndex,
     double? speedOverride,
   }) async {
+    _shouldAutoAdvance = false;
     _sentences = SentenceUnit.fromList(sentences);
     final int newEpoch = _queue.setPosition(
       chapterIndex: chapterIndex,
@@ -271,6 +283,7 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// 切换音色（抢占旧任务，所有缓存失效）。
   Future<void> setSpeakerId(int speakerId) async {
     if (_speakerId == speakerId) return;
+    _shouldAutoAdvance = false;
     final int newEpoch = _queue.bumpEpoch();
     _cancelPrefetch();
     _speakerId = speakerId;
@@ -306,9 +319,22 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
     if (state.processingState == ProcessingState.completed &&
         _shouldAutoAdvance) {
-      debugPrint(
-        '[Audio] 音频播放结束回调: 章$_chapterIndex 段$_currentIndex (触发自动续播)',
-      );
+      // 只做一件事：忽略「切源瞬间旧播放器残留的 completed」。
+      // 判定依据仅为墙钟时间——本句 play() 后极短时间内到达的 completed
+      // 必然不是本句真的播完（TTS 句子最短也有上百毫秒语音），据此续播
+      // 会把本句尾句切走。不再做时长比对/seek 补播：那套逻辑在切源后
+      // activeDuration 滞后于上一句时会误判，反而造成反复重播与跳字。
+      final DateTime? startedAt = _playStartedAt;
+      if (startedAt == null ||
+          DateTime.now().difference(startedAt) < const Duration(milliseconds: 250)) {
+        debugPrint(
+          '[Audio] 忽略切源残留 completed（本句起播 < 250ms）: 段$_currentIndex',
+        );
+        return;
+      }
+
+      debugPrint('[Audio] 音频播放结束回调: 章$_chapterIndex 段$_currentIndex (触发续播)');
+      _playStartedAt = null;
       _shouldAutoAdvance = false;
       unawaited(handleSentenceCompleted());
     }
@@ -351,6 +377,8 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       return;
     }
     // just_audio 的 play() 会等到整段音频播完才返回，不能 await 阻塞调用方。
+    // 恢复播放时刷新起播时刻，避免因 pause() 清空 _playStartedAt 导致本句播完后被误判为切源残留。
+    _playStartedAt = DateTime.now();
     _players.play();
   }
 
@@ -438,6 +466,10 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Future<void> skipToQueueItem(int index) => jumpToSentence(index);
 
   Future<void> _jumpWithPreempt(int index) async {
+    // 必须先关闭自动续播并清空起播时刻：jumpTo 会立即递增 epoch，若旧音频在
+    // stop() 期间触发 completed，未关闭 _shouldAutoAdvance 会用新 epoch 触发
+    // handleSentenceCompleted()，直接把目标句跳过去（跳行漏行）。
+    _shouldAutoAdvance = false;
     final int? newEpoch = _queue.jumpTo(index);
     if (newEpoch == null) return;
     _cancelPrefetch();
@@ -457,13 +489,29 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     if (_completingEpoch == epoch) return;
     _completingEpoch = epoch;
     try {
-      await _progressCoordinator.save(
-        currentProgress(),
-        isStillValid: () => _isCurrentEpoch(epoch),
+      // 断点持久化与旧缓存清理放到后台异步执行，绝不阻塞「本句结束 → 下一句起播」热路径。
+      final PlaybackProgress finishedProgress = currentProgress();
+      final int finishedIndex = _currentIndex;
+      final int finishedChapter = _chapterIndex;
+      unawaited(
+        _progressCoordinator
+            .save(
+              finishedProgress,
+              isStillValid: () => _isCurrentEpoch(epoch),
+            )
+            .catchError((Object e) {
+          debugPrint('[Audio] 异步保存断点失败（忽略）: $e');
+        }),
       );
-      if (!_isCurrentEpoch(epoch)) return;
-      await onSentenceFinished(epoch);
-      if (!_isCurrentEpoch(epoch)) return;
+      unawaited(
+        _pruneAfterFinished(
+          epoch: epoch,
+          chapterIndex: finishedChapter,
+          finishedIndex: finishedIndex,
+        ).catchError((Object e) {
+          debugPrint('[Audio] 异步清理旧缓存失败（忽略）: $e');
+        }),
+      );
 
       if (!_queue.canAdvanceFromCurrent &&
           sleepTimerNotifier.value.afterChapter) {
@@ -518,6 +566,7 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       return;
     }
 
+    _shouldAutoAdvance = false;
     final int newEpoch = _queue.bumpEpoch();
     _cancelPrefetch();
 
@@ -617,11 +666,17 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
             await _wavCache.getCachedPath(_chapterIndex, playingIndex) != null;
         if (!_isCurrentEpoch(epoch)) return;
 
-        // 在线 OpenAI 兼容接口支持边合成边返回 MP3。当前句未命中缓存时
-        // 直接把响应流交给 just_audio，避免等待整段音频落盘后才开始播放。
+        // 在线 OpenAI 兼容接口支持边合成边返回 MP3。但 iOS/macOS 的
+        // AVPlayer 只接受带确定长度的音频：实测它对"无 Content-Length 的
+        // 分块 MP3"在收到约 16KB 后就主动断开、始终不开始播放。因此这两个
+        // 平台不做流式播放尝试，直接走落盘路径，避免每次白跑一次注定失败的
+        // 请求（多一次服务端合成，还会让日志里出现误导性的失败回退）。
+        final bool streamPlaybackUnsupported =
+            Platform.isIOS || Platform.isMacOS;
         final bool canStream = _apiConfig.isApiMode &&
             _apiConfig.provider == TtsApiProvider.openai &&
-            !cacheHit;
+            !cacheHit &&
+            !streamPlaybackUnsupported;
         if (canStream) {
           bool streamStarted = false;
           try {
@@ -662,7 +717,7 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           chapterIndex: _chapterIndex,
           index: playingIndex,
           isStillValid: () => _isCurrentEpoch(epoch),
-          synthesize: () => _synthesize(playingIndex),
+          synthesize: () => _synthesize(playingIndex, highPriority: true),
         );
         synthSw.stop();
         synthMs = cacheHit ? 0 : synthSw.elapsedMilliseconds;
@@ -691,11 +746,16 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         return;
       } catch (e) {
         if (!_isCurrentEpoch(epoch)) return;
-        debugPrint('[Audio] 段$_currentIndex 合成/播放失败，跳过: $e');
-        lastErrorNotifier.value = '合成/播放失败: $e';
+        // 关键：合成/起播失败时重试当前句，而不是推进到下一句。
+        // 在线 TTS 在预取被高优先级抢占时会返回 200 + 空音频（网关日志 sent=0B），
+        // 旧逻辑走 onSentenceFailed 直接把 _sentenceIndex +1，用户就"漏掉"这一句。
+        // 可恢复错误重试当前句，连续失败达到阈值仍会熔断。
+        debugPrint('[Audio] 段$_currentIndex 合成/播放失败，重试当前句: $e');
+        lastErrorNotifier.value = '合成/播放失败，正在重试: $e';
         _wavCache.removeKey(_chapterIndex, playingIndex);
+        _players.clearPreload();
 
-        final SentenceQueueAction action = _queue.onSentenceFailed(epoch);
+        final SentenceQueueAction action = _queue.onSentenceRetry(epoch);
         switch (action) {
           case IgnoreStaleEpochAction():
             return;
@@ -711,7 +771,9 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
             debugPrint('[Audio] 全书朗读结束');
             return;
           case PlaySentenceAction():
+            // 索引保持不变，while 循环下一轮会重新合成并播放同一句。
             _publishSentenceIndex();
+            lastErrorNotifier.value = null;
         }
       }
     }
@@ -733,6 +795,8 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _isPreviewSource = false;
     previewAudioNotifier.value = false;
     _players.play();
+    // 记录本句起播时刻，completed 时用它识别切源残留事件。
+    _playStartedAt = DateTime.now();
     if (!streaming || !_apiConfig.isApiMode) {
       unawaited(_preloadNextSentence(epoch, _chapterIndex, playingIndex + 1));
     }
@@ -784,9 +848,11 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         isStillValid: () => _isCurrentEpoch(epoch),
         synthesizeIndex: _synthesize,
         sentenceLength: (int idx) => _sentences[idx].spokenText.runes.length,
-        basePrefetchWindow: isApi ? 3 : null,
-        minCharBuffer: isApi ? 450 : 200,
-        maxPrefetchWindow: 12,
+        // 在线模式已切分为 16–56 字短片（单片合成约 1.3–2.0 秒，播控约 6–9 秒），
+        // 串行预取 2–4 片即可稳定维持 100% Ping-Pong 零延迟无缝切句，同时不阻塞高优先级抢占。
+        basePrefetchWindow: isApi ? 2 : null,
+        minCharBuffer: isApi ? 100 : 200,
+        maxPrefetchWindow: isApi ? 4 : 12,
         sequential: isApi,
       );
     } finally {
@@ -794,7 +860,10 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
   }
 
-  Future<String> _synthesize(int index) async {
+  Future<String> _synthesize(
+    int index, {
+    bool highPriority = false,
+  }) async {
     final Book? book = _book;
     if (book == null) throw StateError('[Audio] 未加载书籍');
     return _synthesizeText(
@@ -802,6 +871,7 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       bookId: book.id,
       chapterIndex: _chapterIndex,
       sentenceIndex: index,
+      highPriority: highPriority,
     );
   }
 
@@ -827,7 +897,7 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     required int chapterIndex,
     required int sentenceIndex,
     int? speakerId,
-    bool highPriority = true,
+    bool highPriority = false,
   }) async {
     if (_apiConfig.isApiMode) {
       final Stopwatch sw = Stopwatch()..start();
@@ -837,6 +907,7 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         bookId: bookId,
         chapterIndex: chapterIndex,
         sentenceIndex: sentenceIndex,
+        highPriority: highPriority,
       );
       sw.stop();
       _recordPerfSample(text.runes.length, sw.elapsedMilliseconds);
@@ -854,6 +925,23 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       chapterIndex: chapterIndex,
       sentenceIndex: sentenceIndex,
       highPriority: highPriority,
+    );
+  }
+
+  Future<void> _pruneAfterFinished({
+    required int epoch,
+    required int chapterIndex,
+    required int finishedIndex,
+  }) async {
+    final Book? book = _book;
+    if (book == null) return;
+    await _wavCache.pruneAfterSentence(
+      bookId: book.id,
+      chapterIndex: chapterIndex,
+      currentIndex: finishedIndex,
+      protectChapterDiskCache:
+          _cacheManager.isChapterProtected(book.id, chapterIndex),
+      isStillValid: () => _isCurrentEpoch(epoch),
     );
   }
 
@@ -945,7 +1033,11 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     final int epoch = _queue.bumpEpoch();
     _cancelPrefetch();
 
-    if (_apiConfig.isApiMode && _apiConfig.provider == TtsApiProvider.openai) {
+    // 试听同样受 AVPlayer 限制：iOS/macOS 无法播放无长度的分块 MP3。
+    if (_apiConfig.isApiMode &&
+        _apiConfig.provider == TtsApiProvider.openai &&
+        !Platform.isIOS &&
+        !Platform.isMacOS) {
       bool streamStarted = false;
       try {
         final OnlineStreamAudioSource source = OnlineStreamAudioSource(
@@ -1037,6 +1129,7 @@ class BookAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   Future<void> disposeResources() async {
     _queue.bumpEpoch();
+    _playStartedAt = null;
     _sleepTimer.dispose();
     _cacheManager.dispose();
     _cancelPrefetch();

@@ -167,19 +167,85 @@ class EpubBookParser implements BookParser {
     for (final dom.Element element in document.querySelectorAll(
       'script, style, head, nav',
     )) {
+      if (element.localName?.toLowerCase() == 'script') {
+        final String type = (element.attributes['type'] ?? '').toLowerCase();
+        if (type.startsWith('math/tex')) continue;
+      }
       element.remove();
     }
 
     final StringBuffer buffer = StringBuffer();
+    void writeFormula(String rawTex, {required bool isBlock}) {
+      final String tex = rawTex
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      if (tex.isEmpty) return;
+      final bool alreadyWrapped =
+          (tex.startsWith(r'$$') && tex.endsWith(r'$$')) ||
+              (tex.startsWith(r'\[') && tex.endsWith(r'\]')) ||
+              (tex.startsWith(r'$') && tex.endsWith(r'$')) ||
+              (tex.startsWith(r'\(') && tex.endsWith(r'\)'));
+      if (alreadyWrapped) {
+        buffer.write(isBlock ? '\n$tex\n' : tex);
+      } else {
+        buffer.write(isBlock ? '\n\$\$$tex\$\$\n' : '\$$tex\$');
+      }
+    }
+
     void walk(dom.Node node) {
       if (node is dom.Element) {
         final String tag = node.localName?.toLowerCase() ?? '';
+        if (tag == 'script') {
+          final String type = (node.attributes['type'] ?? '').toLowerCase();
+          if (type.startsWith('math/tex')) {
+            writeFormula(
+              node.text,
+              isBlock: type.contains('mode=display'),
+            );
+          }
+          return;
+        }
         if (tag == 'math') {
-          final String tex = _mathMlToTex(node).trim();
+          final String tex = _extractMathTex(node);
           if (tex.isNotEmpty) {
             final bool isBlock =
                 node.attributes['display']?.toLowerCase() == 'block';
-            buffer.write(isBlock ? '\n\$\$$tex\$\$\n' : '\$$tex\$');
+            writeFormula(tex, isBlock: isBlock);
+          }
+          return;
+        }
+        final String? dataTex = node.attributes['data-latex'] ??
+            node.attributes['data-tex'] ??
+            node.attributes['data-formula'];
+        if (dataTex != null && dataTex.trim().isNotEmpty) {
+          final bool isBlock = _blockTags.contains(tag) ||
+              (node.attributes['class'] ?? '').toLowerCase().contains('display');
+          writeFormula(dataTex, isBlock: isBlock);
+          return;
+        }
+        if (tag == 'img') {
+          final String? alt = node.attributes['alt']?.trim();
+          if (alt != null && alt.isNotEmpty) {
+            final String cls = (node.attributes['class'] ?? '').toLowerCase();
+            final String src = (node.attributes['src'] ?? '').toLowerCase();
+            final bool looksLikeFormulaImg = cls.contains('math') ||
+                cls.contains('formula') ||
+                cls.contains('tex') ||
+                cls.contains('equation') ||
+                src.contains('math') ||
+                src.contains('formula') ||
+                src.contains('eqn') ||
+                alt.contains(r'\') ||
+                (alt.startsWith(r'$') && alt.endsWith(r'$')) ||
+                (alt.startsWith(r'\(') && alt.endsWith(r'\)')) ||
+                (alt.startsWith(r'\[') && alt.endsWith(r'\]'));
+            if (looksLikeFormulaImg) {
+              final bool isBlock = cls.contains('display') ||
+                  cls.contains('block') ||
+                  alt.startsWith(r'$$') ||
+                  alt.startsWith(r'\[');
+              writeFormula(alt, isBlock: isBlock);
+            }
           }
           return;
         }
@@ -204,10 +270,32 @@ class EpubBookParser implements BookParser {
     return buffer.toString();
   }
 
+  static String _extractMathTex(dom.Element mathEl) {
+    // 优先读取标准 EPUB3/MathML <annotation encoding="application/x-tex"> 内的原始 LaTeX。
+    for (final dom.Element ann in mathEl.querySelectorAll('annotation')) {
+      final String enc = (ann.attributes['encoding'] ?? '').toLowerCase();
+      if (enc.contains('tex') && ann.text.trim().isNotEmpty) {
+        return ann.text.trim();
+      }
+    }
+    return _mathMlToTex(mathEl).trim();
+  }
+
   static String _mathMlToTex(dom.Element el) {
     final String tag = el.localName?.toLowerCase() ?? '';
     final List<dom.Element> children = el.children;
     switch (tag) {
+      case 'annotation':
+      case 'annotation-xml':
+        return '';
+      case 'semantics':
+        for (final dom.Element child in children) {
+          final String childTag = child.localName?.toLowerCase() ?? '';
+          if (childTag != 'annotation' && childTag != 'annotation-xml') {
+            return _mathMlToTex(child);
+          }
+        }
+        return '';
       case 'mfrac':
         if (children.length >= 2) {
           return '\\frac{${_mathMlToTex(children[0])}}{${_mathMlToTex(children[1])}}';
@@ -223,6 +311,34 @@ class EpubBookParser implements BookParser {
           return '{${_mathMlToTex(children[0])}}_{${_mathMlToTex(children[1])}}';
         }
         return children.map(_mathMlToTex).join();
+      case 'msubsup':
+        if (children.length >= 3) {
+          return '{${_mathMlToTex(children[0])}}_{${_mathMlToTex(children[1])}}^{${_mathMlToTex(children[2])}}';
+        }
+        return children.map(_mathMlToTex).join();
+      case 'munder':
+        if (children.length >= 2) {
+          return '{${_mathMlToTex(children[0])}}_{${_mathMlToTex(children[1])}}';
+        }
+        return children.map(_mathMlToTex).join();
+      case 'mover':
+        if (children.length >= 2) {
+          final String base = _mathMlToTex(children[0]);
+          final String over = _mathMlToTex(children[1]).trim();
+          if (over == '¯' || over == '‾' || over == '−' || over == '-') {
+            return '\\overline{$base}';
+          }
+          if (over == '^' || over == 'ˆ') return '\\hat{$base}';
+          if (over == '→') return '\\vec{$base}';
+          if (over == '~' || over == '˜') return '\\tilde{$base}';
+          return '{$base}^{$over}';
+        }
+        return children.map(_mathMlToTex).join();
+      case 'munderover':
+        if (children.length >= 3) {
+          return '{${_mathMlToTex(children[0])}}_{${_mathMlToTex(children[1])}}^{${_mathMlToTex(children[2])}}';
+        }
+        return children.map(_mathMlToTex).join();
       case 'msqrt':
         return '\\sqrt{${el.nodes.map((dom.Node n) => n is dom.Element ? _mathMlToTex(n) : (n.text ?? '')).join()}}';
       case 'mroot':
@@ -230,10 +346,34 @@ class EpubBookParser implements BookParser {
           return '\\sqrt[${_mathMlToTex(children[1])}]{${_mathMlToTex(children[0])}}';
         }
         return children.map(_mathMlToTex).join();
+      case 'mfenced':
+        final String open = el.attributes['open'] ?? '(';
+        final String close = el.attributes['close'] ?? ')';
+        final String sep = el.attributes['separators'] ?? ',';
+        final String inner = children.map(_mathMlToTex).join(sep);
+        return '$open$inner$close';
+      case 'mtable':
+        final String rows = children
+            .map(_mathMlToTex)
+            .where((String r) => r.isNotEmpty)
+            .join(r' \\ ');
+        return '\\begin{matrix}$rows\\end{matrix}';
+      case 'mtr':
+        return children.map(_mathMlToTex).join(' & ');
+      case 'mtd':
+        return el.nodes
+            .map((dom.Node n) =>
+                n is dom.Element ? _mathMlToTex(n) : (n.text ?? ''))
+            .join()
+            .trim();
+      case 'mspace':
+        return ' ';
+      case 'mtext':
+        final String t = el.text.trim();
+        return t.isEmpty ? '' : '\\text{$t}';
       case 'mi':
       case 'mn':
       case 'mo':
-      case 'mtext':
         return el.text.trim();
       default:
         return el.nodes

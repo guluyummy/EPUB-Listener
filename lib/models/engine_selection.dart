@@ -34,8 +34,8 @@ class EngineSelection {
   /// 当前激活的本地模型目录（优先匹配当前模式，再兜底已就绪目录）。
   String? get activeDir => _firstNonEmpty(<String?>[
         dirForMode(mode),
-        customDir,
         matchaDir,
+        customDir,
       ]);
 
   /// 根据当前模式与可用目录构建 [KokoroModelConfig]，无可用目录时返回 `null`。

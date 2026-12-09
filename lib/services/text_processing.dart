@@ -24,6 +24,9 @@ class TextCleaner {
 
   // Dart RegExp 不支持 \u{XXXX} 花括号写法，必须用 4 位 \uXXXX
   static final RegExp _whitespace = RegExp(r'[\s\u00A0\u3000\u200B\uFEFF]+');
+  static final RegExp _formulaSpan = RegExp(
+    r'\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$[^\$]+?\$|\\\([\s\S]+?\\\)',
+  );
 
   static String clean(String raw) {
     if (raw.isEmpty) return '';
@@ -50,12 +53,29 @@ class TextCleaner {
       return String.fromCharCode(cp);
     });
 
+    // 保护公式片段，防止脚注正则（误删 \sqrt[3]{x}）与 HTML 标签正则（误删 $a < b > c$）破坏 LaTeX。
+    final List<String> protectedFormulas = <String>[];
+    if (text.contains(r'$') || text.contains(r'\')) {
+      text = text.replaceAllMapped(_formulaSpan, (Match m) {
+        final int idx = protectedFormulas.length;
+        // 块级公式内部换行折叠为空格，避免按行切分时把 $$...$$ 劈成两半。
+        protectedFormulas.add(m.group(0)!.replaceAll(RegExp(r'\s+'), ' '));
+        return '\uE000MATH$idx\uE001';
+      });
+    }
+
     text = text.replaceAll(RegexUtil.footnote, '');
     text = text.replaceAll(
       RegExp(r'<\s*br\s*/?\s*>', caseSensitive: false),
       '\n',
     );
     text = text.replaceAll(RegExp(r'<[^>]{1,200}>'), '');
+
+    if (protectedFormulas.isNotEmpty) {
+      for (int i = 0; i < protectedFormulas.length; i++) {
+        text = text.replaceAll('\uE000MATH$i\uE001', protectedFormulas[i]);
+      }
+    }
 
     final List<String> keptLines = <String>[];
     for (final String line in text.split('\n')) {
@@ -118,16 +138,48 @@ class SentenceSplitter {
     final List<String> result = <String>[];
     final StringBuffer buffer = StringBuffer();
     final List<int> runes = text.runes.toList(growable: false);
-    bool inDollar = false;
+    String? mathClose;
 
     for (int i = 0; i < runes.length; i++) {
       final String char = String.fromCharCode(runes[i]);
-      buffer.write(char);
-      if (char == '\$') {
-        inDollar = !inDollar;
+      final String? nextChar =
+          i + 1 < runes.length ? String.fromCharCode(runes[i + 1]) : null;
+
+      if (mathClose != null) {
+        buffer.write(char);
+        if (mathClose.length == 2) {
+          if (char == mathClose[0] && nextChar == mathClose[1]) {
+            buffer.write(nextChar);
+            i++;
+            mathClose = null;
+          }
+        } else if (char == mathClose) {
+          mathClose = null;
+        }
         continue;
       }
-      if (inDollar) continue;
+
+      if (char == '\$') {
+        buffer.write(char);
+        if (nextChar == '\$') {
+          buffer.write(nextChar);
+          i++;
+          mathClose = '\$\$';
+        } else {
+          mathClose = '\$';
+        }
+        continue;
+      }
+      if (char == '\\' && (nextChar == '(' || nextChar == '[')) {
+        buffer
+          ..write(char)
+          ..write(nextChar);
+        i++;
+        mathClose = nextChar == '(' ? r'\)' : r'\]';
+        continue;
+      }
+
+      buffer.write(char);
 
       if (char == '\n') {
         final String pending = buffer.toString().trim();
@@ -255,18 +307,46 @@ class SentenceSplitter {
     final List<String> result = <String>[];
     final StringBuffer buffer = StringBuffer();
     final List<int> runes = text.runes.toList(growable: false);
-    bool inDollar = false;
+    String? mathClose;
     for (int i = 0; i < runes.length; i++) {
       final String char = String.fromCharCode(runes[i]);
-      buffer.write(char);
-      if (char == '\$') {
-        inDollar = !inDollar;
+      final String? nextChar =
+          i + 1 < runes.length ? String.fromCharCode(runes[i + 1]) : null;
+      if (mathClose != null) {
+        buffer.write(char);
+        if (mathClose.length == 2) {
+          if (char == mathClose[0] && nextChar == mathClose[1]) {
+            buffer.write(nextChar);
+            i++;
+            mathClose = null;
+          }
+        } else if (char == mathClose) {
+          mathClose = null;
+        }
         continue;
       }
-      if (inDollar) continue;
+      if (char == '\$') {
+        buffer.write(char);
+        if (nextChar == '\$') {
+          buffer.write(nextChar);
+          i++;
+          mathClose = '\$\$';
+        } else {
+          mathClose = '\$';
+        }
+        continue;
+      }
+      if (char == '\\' && (nextChar == '(' || nextChar == '[')) {
+        buffer
+          ..write(char)
+          ..write(nextChar);
+        i++;
+        mathClose = nextChar == '(' ? r'\)' : r'\]';
+        continue;
+      }
+      buffer.write(char);
       if (char == '—') {
-        final bool nextIsDash =
-            i + 1 < runes.length && String.fromCharCode(runes[i + 1]) == '—';
+        final bool nextIsDash = nextChar == '—';
         if (!nextIsDash) {
           result.add(buffer.toString());
           buffer.clear();
@@ -282,6 +362,25 @@ class SentenceSplitter {
   }
 
   List<String> _hardSplit(String text) {
+    // 若包含公式片段，切分时保持公式定界符完整，避免把 $$...$$ / $...$ 拦腰截断。
+    if (text.contains(r'$') || text.contains(r'\(') || text.contains(r'\[')) {
+      final List<String> tokens = _tokenizePreservingFormulas(text);
+      final List<String> result = <String>[];
+      final StringBuffer buf = StringBuffer();
+      int len = 0;
+      for (final String token in tokens) {
+        final int tLen = _length(token);
+        if (len > 0 && len + tLen > maxLength) {
+          result.add(buf.toString());
+          buf.clear();
+          len = 0;
+        }
+        buf.write(token);
+        len += tLen;
+      }
+      if (len > 0) result.add(buf.toString());
+      return result;
+    }
     final List<String> chars = text.runes
         .map((int rune) => String.fromCharCode(rune))
         .toList(growable: false);
@@ -291,6 +390,26 @@ class SentenceSplitter {
       result.add(chars.sublist(start, end).join());
     }
     return result;
+  }
+
+  List<String> _tokenizePreservingFormulas(String text) {
+    final List<String> tokens = <String>[];
+    int cursor = 0;
+    for (final RegExpMatch m in TextCleaner._formulaSpan.allMatches(text)) {
+      if (m.start > cursor) {
+        for (final int rune in text.substring(cursor, m.start).runes) {
+          tokens.add(String.fromCharCode(rune));
+        }
+      }
+      tokens.add(m.group(0)!);
+      cursor = m.end;
+    }
+    if (cursor < text.length) {
+      for (final int rune in text.substring(cursor).runes) {
+        tokens.add(String.fromCharCode(rune));
+      }
+    }
+    return tokens;
   }
 
   int _length(String text) => text.runes.length;

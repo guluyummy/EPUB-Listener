@@ -99,11 +99,145 @@ class FormulaText extends StatelessWidget {
   }
 
   Widget _buildMath(String tex, String fallbackText, MathStyle mathStyle) {
+    final String normalized = normalizeTex(tex);
     return Math.tex(
-      tex,
+      normalized,
       mathStyle: mathStyle,
       textStyle: style,
-      onErrorFallback: (_) => Text(fallbackText, style: style),
+      onErrorFallback: (_) {
+        final String relaxed = _relaxTex(normalized);
+        if (relaxed != normalized && relaxed.isNotEmpty) {
+          return Math.tex(
+            relaxed,
+            mathStyle: mathStyle,
+            textStyle: style,
+            onErrorFallback: (_) => Text(fallbackText, style: style),
+          );
+        }
+        return Text(fallbackText, style: style);
+      },
     );
   }
+
+  /// 将 MathML/EPUB 中常见的 Unicode 数学符号与 KaTeX 不支持的宏规范化为
+  /// `flutter_math_fork` 可解析的 LaTeX。
+  @visibleForTesting
+  static String normalizeTex(String raw) {
+    String s = raw.trim();
+    if (s.isEmpty) return s;
+
+    // 去除仅用于排版编号/标签的宏。
+    s = s.replaceAll(RegExp(r'\\(?:tag|label)\*?\{[^}]*\}'), '');
+    s = s.replaceAll(RegExp(r'\\(?:nonumber|notag)\b'), '');
+    // flutter_math_fork 支持 aligned 而不支持 align/align*/equation/eqnarray。
+    s = s.replaceAll(
+      RegExp(r'\\begin\{(?:align\*?|equation\*?|eqnarray\*?|gather\*?)\}'),
+      r'\begin{aligned}',
+    );
+    s = s.replaceAll(
+      RegExp(r'\\end\{(?:align\*?|equation\*?|eqnarray\*?|gather\*?)\}'),
+      r'\end{aligned}',
+    );
+
+    final StringBuffer out = StringBuffer();
+    for (final int rune in s.runes) {
+      final String ch = String.fromCharCode(rune);
+      final String? mapped = _unicodeToTex[ch];
+      if (mapped != null) {
+        out.write(mapped);
+      } else {
+        out.write(ch);
+      }
+    }
+    s = out.toString();
+
+    // 若公式中含有裸汉字（非 \text{...} 包裹），自动用 \text{...} 包裹。
+    if (_cjkPattern.hasMatch(s) && !s.contains(r'\text{')) {
+      s = s.replaceAllMapped(
+        _cjkRunPattern,
+        (Match m) => '\\text{${m.group(0)}}',
+      );
+    }
+
+    return s.trim();
+  }
+
+  static String _relaxTex(String tex) {
+    return tex
+        .replaceAll(RegExp(r'\\(?:displaystyle|textstyle|limits|nolimits)\b'), '')
+        .replaceAll(RegExp(r'\\(?:left|right)(?=\s*[\(\)\[\]\{\}\|\.])'), '')
+        .trim();
+  }
+
+  static final RegExp _cjkPattern = RegExp(r'[\u4E00-\u9FFF]');
+  static final RegExp _cjkRunPattern = RegExp(r'[\u4E00-\u9FFF]+');
+
+  static const Map<String, String> _unicodeToTex = <String, String>{
+    '−': '-',
+    '–': '-',
+    '×': r' \times ',
+    '÷': r' \div ',
+    '±': r' \pm ',
+    '∓': r' \mp ',
+    '·': r' \cdot ',
+    '≤': r' \le ',
+    '≥': r' \ge ',
+    '≠': r' \ne ',
+    '≈': r' \approx ',
+    '≡': r' \equiv ',
+    '∞': r' \infty ',
+    '∑': r' \sum ',
+    '∏': r' \prod ',
+    '∫': r' \int ',
+    '∂': r' \partial ',
+    '∇': r' \nabla ',
+    '→': r' \to ',
+    '←': r' \leftarrow ',
+    '⇒': r' \Rightarrow ',
+    '⇔': r' \Leftrightarrow ',
+    '∈': r' \in ',
+    '∉': r' \notin ',
+    '⊂': r' \subset ',
+    '⊆': r' \subseteq ',
+    '∪': r' \cup ',
+    '∩': r' \cap ',
+    '∀': r' \forall ',
+    '∃': r' \exists ',
+    '…': r' \dots ',
+    'α': r' \alpha ',
+    'β': r' \beta ',
+    'γ': r' \gamma ',
+    'δ': r' \delta ',
+    'ε': r' \varepsilon ',
+    'ϵ': r' \epsilon ',
+    'ζ': r' \zeta ',
+    'η': r' \eta ',
+    'θ': r' \theta ',
+    'ι': r' \iota ',
+    'κ': r' \kappa ',
+    'λ': r' \lambda ',
+    'μ': r' \mu ',
+    'ν': r' \nu ',
+    'ξ': r' \xi ',
+    'π': r' \pi ',
+    'ρ': r' \rho ',
+    'σ': r' \sigma ',
+    'τ': r' \tau ',
+    'υ': r' \upsilon ',
+    'φ': r' \varphi ',
+    'ϕ': r' \phi ',
+    'χ': r' \chi ',
+    'ψ': r' \psi ',
+    'ω': r' \omega ',
+    'Γ': r' \Gamma ',
+    'Δ': r' \Delta ',
+    'Θ': r' \Theta ',
+    'Λ': r' \Lambda ',
+    'Ξ': r' \Xi ',
+    'Π': r' \Pi ',
+    'Σ': r' \Sigma ',
+    'Φ': r' \Phi ',
+    'Ψ': r' \Psi ',
+    'Ω': r' \Omega ',
+  };
 }

@@ -49,6 +49,9 @@ class _PlayerPageState extends State<PlayerPage> {
   /// 自动朗读是否已经排过一次，防止重复触发。
   bool _autoStartScheduled = false;
 
+  /// 点击「回到当前」按钮时递增，通知正文视图立刻滚动到高亮段落/句。
+  final ValueNotifier<int> _locateTrigger = ValueNotifier<int>(0);
+
   AppState get _app => widget.appState;
   BookAudioHandler get _handler => _app.audioHandler;
 
@@ -261,6 +264,7 @@ class _PlayerPageState extends State<PlayerPage> {
     _handler.currentSentenceIndexNotifier
         .removeListener(_onHandlerSentenceChanged);
     _handler.lastErrorNotifier.removeListener(_onHandlerErrorChanged);
+    _locateTrigger.dispose();
     // 断点一律由 handler 自己落盘（它持有唯一真相源：书、章、句、语速、音色）。
     // 页面只用本地镜像去「设置起始句」，绝不参与持久化，
     // 否则章内自动连播后退出会覆盖成进入页面时那一句。
@@ -377,12 +381,14 @@ class _PlayerPageState extends State<PlayerPage> {
                             currentIndex: _handler.currentSentenceIndexNotifier,
                             onTap: _onSentenceTap,
                             fontSize: _app.fontSize,
+                            locateTrigger: _locateTrigger,
                           )
                         : SentenceListView(
                             sentences: _sentences,
                             currentIndex: _handler.currentSentenceIndexNotifier,
                             onTap: _onSentenceTap,
                             fontSize: _app.fontSize,
+                            locateTrigger: _locateTrigger,
                           ),
                   ),
                 ),
@@ -401,7 +407,57 @@ class _PlayerPageState extends State<PlayerPage> {
             );
           },
         ),
+        Positioned(
+          right: 16,
+          bottom: 16,
+          child: _buildLocateHighlightButton(),
+        ),
       ],
+    );
+  }
+
+  Future<void> _jumpBackToHighlight() async {
+    if (_handler.activeBook?.id == widget.book.id &&
+        _handler.currentChapterIndex != _chapterIndex) {
+      await _onHandlerChapterChanged();
+    }
+    if (!mounted) return;
+    _locateTrigger.value++;
+  }
+
+  /// 右下角悬浮按钮：立刻滚回当前听书高亮段落/句子。
+  Widget _buildLocateHighlightButton() {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.secondaryContainer.withValues(alpha: 0.94),
+      elevation: 3,
+      borderRadius: BorderRadius.circular(24),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: _jumpBackToHighlight,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                Icons.my_location_rounded,
+                size: 18,
+                color: scheme.onSecondaryContainer,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '回到当前',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSecondaryContainer,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

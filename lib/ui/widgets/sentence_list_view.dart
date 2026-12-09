@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'formula_text.dart';
@@ -13,12 +14,14 @@ class SentenceListView extends StatefulWidget {
     required this.currentIndex,
     required this.onTap,
     this.fontSize = 17.0,
+    this.locateTrigger,
   });
 
   final List<String> sentences;
   final ValueNotifier<int> currentIndex;
   final ValueChanged<int> onTap;
   final double fontSize;
+  final ValueListenable<int>? locateTrigger;
 
   @override
   State<SentenceListView> createState() => _SentenceListViewState();
@@ -35,6 +38,7 @@ class _SentenceListViewState extends State<SentenceListView> {
     super.initState();
     _scrollController = ScrollController();
     widget.currentIndex.addListener(_onIndexChanged);
+    widget.locateTrigger?.addListener(_onLocateRequested);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _scrollToIndexCentered(widget.currentIndex.value, animate: false);
@@ -45,6 +49,10 @@ class _SentenceListViewState extends State<SentenceListView> {
   @override
   void didUpdateWidget(covariant SentenceListView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.locateTrigger != widget.locateTrigger) {
+      oldWidget.locateTrigger?.removeListener(_onLocateRequested);
+      widget.locateTrigger?.addListener(_onLocateRequested);
+    }
     if (oldWidget.sentences != widget.sentences ||
         oldWidget.currentIndex != widget.currentIndex) {
       if (oldWidget.currentIndex != widget.currentIndex) {
@@ -63,9 +71,15 @@ class _SentenceListViewState extends State<SentenceListView> {
   @override
   void dispose() {
     widget.currentIndex.removeListener(_onIndexChanged);
+    widget.locateTrigger?.removeListener(_onLocateRequested);
     _itemKeys.clear();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onLocateRequested() {
+    if (!mounted) return;
+    _scrollToIndexCentered(widget.currentIndex.value, animate: true);
   }
 
   GlobalKey? _keyFor(int index) {

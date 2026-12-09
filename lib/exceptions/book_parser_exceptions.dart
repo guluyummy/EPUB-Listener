@@ -1,6 +1,7 @@
 /// 书籍解析相关异常定义
 ///
 /// 提供用户友好的错误信息和技术细节
+library;
 
 /// 书籍解析异常基类
 class BookParserException implements Exception {
@@ -115,4 +116,3 @@ class FileTooLargeException extends BookParserException {
   /// 最大支持大小（字节）
   final int maxSize;
 }
-

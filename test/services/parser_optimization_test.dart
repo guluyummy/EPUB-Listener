@@ -1,10 +1,8 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:epub_listener/models/book.dart';
 import 'package:epub_listener/models/chapter_block.dart';
-import 'package:epub_listener/services/mobi_book_parser.dart';
 import 'package:epub_listener/services/txt_book_parser.dart';
 import 'package:epub_listener/services/common/parse_result_cache.dart';
 import 'package:epub_listener/services/common/chapter_splitter.dart';
@@ -54,7 +52,7 @@ void main() {
 
       expect(book2.id, book1.id);
       expect(book2.chapters.length, book1.chapters.length);
-      
+
       // 缓存应该更快（至少快 2 倍）
       print('首次解析耗时: ${sw1.elapsedMilliseconds}ms');
       print('缓存解析耗时: ${sw2.elapsedMilliseconds}ms');
@@ -65,7 +63,7 @@ void main() {
       // 创建测试文件
       final File testFile = File('${tempDir.path}/test_large.txt');
       final StringBuffer content = StringBuffer();
-      
+
       for (int i = 1; i <= 10; i++) {
         content.writeln('第$i章 章节标题');
         content.writeln();
@@ -74,7 +72,7 @@ void main() {
         }
         content.writeln();
       }
-      
+
       await testFile.writeAsString(content.toString());
 
       final TxtBookParser parser = TxtBookParser();
@@ -101,7 +99,7 @@ void main() {
       sw2.stop();
 
       expect(blocks2.length, greaterThan(0));
-      
+
       print('首次章节读取: ${sw1.elapsedMilliseconds}ms');
       print('第二次章节读取: ${sw2.elapsedMilliseconds}ms');
     });
@@ -169,7 +167,7 @@ void main() {
       // 再次解析 - 缓存应该失效
       final Book book2 = await parser.parseBook(testFile.path);
       expect(book2, isNotNull);
-      
+
       // 由于文件被修改，应该重新解析
       // 这里我们只验证不会抛出异常
     });
@@ -200,7 +198,7 @@ void main() {
       final List<ChapterSlice> slices = ChapterSplitter.splitText(text);
 
       expect(slices.length, greaterThan(1));
-      
+
       // 验证切分大小合理
       for (final ChapterSlice slice in slices) {
         final int size = slice.endOffset - slice.startOffset;

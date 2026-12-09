@@ -143,6 +143,26 @@ class SentenceQueue {
     return const ReachedBookEndAction();
   }
 
+  /// 单句合成失败但应重试当前句（例如远端被抢占取消后返回空音频）。
+  ///
+  /// 与 [onSentenceFailed] 不同，这里不推进句子索引——网络抖动/抢占取消属于
+  /// 可恢复错误，跳过当前句会让用户直接漏听这一句。累计到阈值后熔断，避免死循环。
+  SentenceQueueAction onSentenceRetry(int epoch) {
+    if (!isCurrentEpoch(epoch)) return const IgnoreStaleEpochAction();
+
+    _consecutiveFailures++;
+    if (_consecutiveFailures >= maxConsecutiveSkips) {
+      shouldAutoAdvance = false;
+      return StopOnTooManyFailuresAction(_consecutiveFailures);
+    }
+
+    return PlaySentenceAction(
+      chapterIndex: _chapterIndex,
+      sentenceIndex: _sentenceIndex,
+      epoch: epoch,
+    );
+  }
+
   /// 当前句自然播完：推进下一句、触发章末切章或到达书末。
   SentenceQueueAction onSentenceCompleted(int epoch) {
     if (!isCurrentEpoch(epoch)) return const IgnoreStaleEpochAction();

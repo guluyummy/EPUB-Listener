@@ -35,3 +35,17 @@ build/
 # Models and large assets (exceeds 50MB)
 assets/models/**/*.onnx
 assets/models/**/*.bin
+
+# build logs / local artifacts
+*.log
+.flutter-plugins-dependencies
+android/.gradle/
+android/local.properties
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+macos/Flutter/ephemeral/
+ios/Pods/
+.claudeignore
+.epub_listener.iml
+build_*.log
+*.log
