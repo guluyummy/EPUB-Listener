@@ -232,6 +232,12 @@ final class LibraryStore: ObservableObject {
             persistProgress()
             if autoPlay && !chapter.sentences.isEmpty {
                 startPlayingCurrentSentence()
+            } else if !chapter.sentences.isEmpty {
+                schedulePrefetchWindow(
+                    gen: playbackGeneration,
+                    startIndex: Int(currentSentenceIndex),
+                    count: 3
+                )
             }
         case .failure(let err):
             errorMessage = "加载章节失败: \(err.localizedDescription)"
@@ -437,28 +443,46 @@ final class LibraryStore: ObservableObject {
             "\(currentChapterIndex):\(currentSentenceIndex):\(voice):\(speed)",
             "\(currentChapterIndex):\(currentSentenceIndex + 1):\(voice):\(speed)",
             "\(currentChapterIndex):\(currentSentenceIndex + 2):\(voice):\(speed)",
+            "\(currentChapterIndex):\(currentSentenceIndex + 3):\(voice):\(speed)",
         ]
         prefetchCache = prefetchCache.filter { keepKeys.contains($0.key) }
     }
 
     private func schedulePrefetchNext(gen: UInt64) {
+        schedulePrefetchWindow(gen: gen, startIndex: Int(currentSentenceIndex) + 1, count: 2)
+    }
+
+    private func schedulePrefetchWindow(gen: UInt64, startIndex: Int, count: Int) {
         let mode = settings.tts.mode
         guard mode != .system,
-              let chapter = currentChapter else { return }
-        let nextIdx = Int(currentSentenceIndex) + 1
-        guard nextIdx < chapter.sentences.count else { return }
+              let chapter = currentChapter,
+              count > 0 else { return }
+
         let voice = settings.tts.kokoroVoice
         let speed = settings.defaultSpeed
-        let nextKey = "\(currentChapterIndex):\(nextIdx):\(voice):\(speed)"
-        if prefetchCache[nextKey] != nil { return }
-        let nextText = chapter.sentences[nextIdx]
+        let chapterIdx = currentChapterIndex
+        let endIndex = min(startIndex + count, chapter.sentences.count)
+        guard startIndex < endIndex else { return }
+
+        var targets: [(String, String)] = []
+        for idx in startIndex..<endIndex {
+            let key = "\(chapterIdx):\(idx):\(voice):\(speed)"
+            if prefetchCache[key] == nil {
+                targets.append((key, chapter.sentences[idx]))
+            }
+        }
+        guard !targets.isEmpty else { return }
 
         prefetchTask?.cancel()
-        prefetchTask = Task {
-            if let data = try? await synthesizeAudioBytes(text: nextText, mode: mode, voice: voice, speed: speed) {
-                await MainActor.run {
-                    guard self.playbackGeneration == gen else { return }
-                    self.prefetchCache[nextKey] = data
+        prefetchTask = Task(priority: .utility) {
+            for (key, text) in targets {
+                if Task.isCancelled { return }
+                if let data = try? await synthesizeAudioBytes(text: text, mode: mode, voice: voice, speed: speed) {
+                    if Task.isCancelled { return }
+                    await MainActor.run {
+                        guard self.playbackGeneration == gen else { return }
+                        self.prefetchCache[key] = data
+                    }
                 }
             }
         }

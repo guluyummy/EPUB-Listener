@@ -120,10 +120,12 @@ xcrun --sdk iphonesimulator swiftc \
   -o "$APP_BUNDLE/EpubListenerApp" \
   "${SWIFT_SOURCES[@]}"
 
-echo "[5/6] Bundling Kokoro CoreML (ANE-zh) models & Info.plist..."
+echo "[5/6] Bundling slimmed Kokoro CoreML (fp16, dict-G2P, no g2pw/v2) & Info.plist..."
 if [ -d "$ROOT_DIR/models/kokoro-ios-coreml/kokoro-82m-coreml" ]; then
-  mkdir -p "$APP_BUNDLE/KokoroModels"
-  cp -R "$ROOT_DIR/models/kokoro-ios-coreml/kokoro-82m-coreml" "$APP_BUNDLE/KokoroModels/"
+  mkdir -p "$APP_BUNDLE/KokoroModels/kokoro-82m-coreml"
+  rsync -a --exclude 'g2pw' --exclude 'KokoroVocoder_v2.mlmodelc' \
+    "$ROOT_DIR/models/kokoro-ios-coreml/kokoro-82m-coreml/" \
+    "$APP_BUNDLE/KokoroModels/kokoro-82m-coreml/"
 fi
 if [ -d "$FLUID_PRODUCTS/FluidAudio_LuxTtsG2pResources.bundle" ]; then
   cp -R "$FLUID_PRODUCTS/FluidAudio_LuxTtsG2pResources.bundle" "$APP_BUNDLE/"

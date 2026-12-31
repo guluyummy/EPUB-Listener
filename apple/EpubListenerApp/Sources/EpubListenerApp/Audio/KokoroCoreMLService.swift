@@ -42,7 +42,8 @@ actor KokoroCoreMLService {
             defaultVoice: targetVoice,
             directory: dir,
             computeUnits: .default,
-            version: .legacy
+            version: .legacy,
+            vocoderPrecision: .float16
         )
         try await mgr.initialize(preloadVoices: [targetVoice])
         self.manager = mgr
