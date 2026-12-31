@@ -8,6 +8,7 @@ import Foundation
 /// zero runtime network calls.
 actor KokoroCoreMLService {
     private var manager: KokoroAneManager?
+    private var initTask: Task<KokoroAneManager, Error>?
     private var initializedVoice: String?
     private let englishG2P = EnglishLexiconG2P()
 
@@ -29,8 +30,18 @@ actor KokoroCoreMLService {
 
     func prepareIfNeeded(voice: String) async throws {
         let targetVoice = voice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "zf_001" : voice
-        if manager != nil {
-            if initializedVoice != targetVoice, let mgr = manager {
+        if let mgr = manager {
+            if initializedVoice != targetVoice {
+                await mgr.setDefaultVoice(targetVoice)
+                initializedVoice = targetVoice
+            }
+            return
+        }
+
+        if let existingTask = initTask {
+            let mgr = try await existingTask.value
+            self.manager = mgr
+            if initializedVoice != targetVoice {
                 await mgr.setDefaultVoice(targetVoice)
                 initializedVoice = targetVoice
             }
@@ -38,17 +49,28 @@ actor KokoroCoreMLService {
         }
 
         let dir = bundledModelsRoot()
-        let mgr = KokoroAneManager(
-            variant: .mandarin,
-            defaultVoice: targetVoice,
-            directory: dir,
-            computeUnits: .default,
-            version: .legacy,
-            vocoderPrecision: .float16
-        )
-        try await mgr.initialize(preloadVoices: [targetVoice])
-        self.manager = mgr
-        self.initializedVoice = targetVoice
+        let task = Task<KokoroAneManager, Error> {
+            let mgr = KokoroAneManager(
+                variant: .mandarin,
+                defaultVoice: targetVoice,
+                directory: dir,
+                computeUnits: .default,
+                version: .legacy,
+                vocoderPrecision: .float16
+            )
+            try await mgr.initialize(preloadVoices: [targetVoice])
+            return mgr
+        }
+        self.initTask = task
+        do {
+            let mgr = try await task.value
+            self.manager = mgr
+            self.initializedVoice = targetVoice
+            self.initTask = nil
+        } catch {
+            self.initTask = nil
+            throw error
+        }
     }
 
     func synthesize(text: String, voice: String, speed: Float) async throws -> Data {
