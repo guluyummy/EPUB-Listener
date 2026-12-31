@@ -32,7 +32,7 @@ struct ContentView: View {
                             }
                         }
                     )
-                    .navigationTitle("听书")
+                    .navigationTitle(store.l10n.t("听书", "Listen"))
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button {
@@ -41,7 +41,7 @@ struct ContentView: View {
                                 Image(systemName: "plus")
                                     .foregroundStyle(LGToken.inkPrimary)
                             }
-                            .accessibilityLabel("导入电子书")
+                            .accessibilityLabel(store.l10n.t("导入电子书", "Import Book"))
                         }
                     }
                 }
@@ -49,18 +49,18 @@ struct ContentView: View {
                     MiniPlayerBar(store: store, onExpand: { showFullPlayer = true })
                 }
                 .tabItem {
-                    Label("书架", systemImage: "books.vertical")
+                    Label(store.l10n.t("书架", "Library"), systemImage: "books.vertical")
                 }
 
                 NavigationStack {
                     SettingsView(store: store)
-                        .navigationTitle("设置")
+                        .navigationTitle(store.l10n.t("设置", "Settings"))
                 }
                 .safeAreaInset(edge: .bottom) {
                     MiniPlayerBar(store: store, onExpand: { showFullPlayer = true })
                 }
                 .tabItem {
-                    Label("设置", systemImage: "gearshape")
+                    Label(store.l10n.t("设置", "Settings"), systemImage: "gearshape")
                 }
             }
             .tint(LGToken.accent)

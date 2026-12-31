@@ -810,15 +810,17 @@ public struct AppSettings {
     public var readerMode: Bool
     public var defaultSpeed: Float
     public var appearance: AppearanceMode
+    public var language: AppLanguage
     public var tts: TtsConfig
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(fontSize: Float, readerMode: Bool, defaultSpeed: Float, appearance: AppearanceMode, tts: TtsConfig) {
+    public init(fontSize: Float, readerMode: Bool, defaultSpeed: Float, appearance: AppearanceMode, language: AppLanguage, tts: TtsConfig) {
         self.fontSize = fontSize
         self.readerMode = readerMode
         self.defaultSpeed = defaultSpeed
         self.appearance = appearance
+        self.language = language
         self.tts = tts
     }
 }
@@ -842,6 +844,9 @@ extension AppSettings: Equatable, Hashable {
         if lhs.appearance != rhs.appearance {
             return false
         }
+        if lhs.language != rhs.language {
+            return false
+        }
         if lhs.tts != rhs.tts {
             return false
         }
@@ -853,6 +858,7 @@ extension AppSettings: Equatable, Hashable {
         hasher.combine(readerMode)
         hasher.combine(defaultSpeed)
         hasher.combine(appearance)
+        hasher.combine(language)
         hasher.combine(tts)
     }
 }
@@ -870,6 +876,7 @@ public struct FfiConverterTypeAppSettings: FfiConverterRustBuffer {
                 readerMode: FfiConverterBool.read(from: &buf), 
                 defaultSpeed: FfiConverterFloat.read(from: &buf), 
                 appearance: FfiConverterTypeAppearanceMode.read(from: &buf), 
+                language: FfiConverterTypeAppLanguage.read(from: &buf), 
                 tts: FfiConverterTypeTtsConfig.read(from: &buf)
         )
     }
@@ -879,6 +886,7 @@ public struct FfiConverterTypeAppSettings: FfiConverterRustBuffer {
         FfiConverterBool.write(value.readerMode, into: &buf)
         FfiConverterFloat.write(value.defaultSpeed, into: &buf)
         FfiConverterTypeAppearanceMode.write(value.appearance, into: &buf)
+        FfiConverterTypeAppLanguage.write(value.language, into: &buf)
         FfiConverterTypeTtsConfig.write(value.tts, into: &buf)
     }
 }
@@ -1595,6 +1603,83 @@ public func FfiConverterTypeTtsConfig_lift(_ buf: RustBuffer) throws -> TtsConfi
 public func FfiConverterTypeTtsConfig_lower(_ value: TtsConfig) -> RustBuffer {
     return FfiConverterTypeTtsConfig.lower(value)
 }
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum AppLanguage {
+    
+    case system
+    case zh
+    case en
+}
+
+
+#if compiler(>=6)
+extension AppLanguage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAppLanguage: FfiConverterRustBuffer {
+    typealias SwiftType = AppLanguage
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AppLanguage {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .system
+        
+        case 2: return .zh
+        
+        case 3: return .en
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AppLanguage, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .system:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .zh:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .en:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAppLanguage_lift(_ buf: RustBuffer) throws -> AppLanguage {
+    return try FfiConverterTypeAppLanguage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAppLanguage_lower(_ value: AppLanguage) -> RustBuffer {
+    return FfiConverterTypeAppLanguage.lower(value)
+}
+
+
+extension AppLanguage: Equatable, Hashable {}
+
+
+
+
+
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.

@@ -374,7 +374,7 @@ mod tests {
 
     #[test]
     fn settings_appearance_persistence_roundtrip() {
-        use crate::models::AppearanceMode;
+        use crate::models::{AppLanguage, AppearanceMode};
 
         let tmp = tempfile::tempdir().unwrap();
         let data_dir = tmp.path().to_string_lossy().into_owned();
@@ -382,7 +382,9 @@ mod tests {
             let engine = EpubCoreEngine::new(data_dir.clone()).unwrap();
             let mut cfg = engine.get_settings();
             assert_eq!(cfg.appearance, AppearanceMode::System);
+            assert_eq!(cfg.language, AppLanguage::System);
             cfg.appearance = AppearanceMode::Dark;
+            cfg.language = AppLanguage::En;
             cfg.font_size = 20.0;
             engine.save_settings(cfg).unwrap();
         }
@@ -390,6 +392,7 @@ mod tests {
             let reloaded = EpubCoreEngine::new(data_dir).unwrap();
             let cfg = reloaded.get_settings();
             assert_eq!(cfg.appearance, AppearanceMode::Dark);
+            assert_eq!(cfg.language, AppLanguage::En);
             assert_eq!(cfg.font_size, 20.0);
         }
     }

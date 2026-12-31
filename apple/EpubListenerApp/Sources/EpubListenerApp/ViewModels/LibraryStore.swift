@@ -25,6 +25,7 @@ final class LibraryStore: ObservableObject {
         readerMode: true,
         defaultSpeed: 1.0,
         appearance: .system,
+        language: .system,
         tts: TtsConfig(
             mode: .offlineKokoro,
             provider: .openAi,
@@ -62,6 +63,10 @@ final class LibraryStore: ObservableObject {
         case .light: return .light
         case .dark: return .dark
         }
+    }
+
+    var l10n: L10n {
+        L10n(settings.language)
     }
 
     init() {

@@ -24,6 +24,7 @@ import uniffi.epub_core.Book
 fun BookshelfTab(
     state: UiState,
     palette: AppPalette,
+    l10n: L10n,
     onOpen: (Book) -> Unit,
     onRemove: (Book) -> Unit,
 ) {
@@ -33,11 +34,7 @@ fun BookshelfTab(
         contentPadding = PaddingValues(vertical = 12.dp),
     ) {
         items(state.books, key = { it.id }) { book ->
-            val subtitle = if (book.author.isBlank()) {
-                "${book.chapters.size} 章"
-            } else {
-                "${book.author} · ${book.chapters.size} 章"
-            }
+            val subtitle = l10n.chapterSubtitle(book.author, book.chapters.size)
             val dismissState = rememberSwipeToDismissBoxState(
                 confirmValueChange = { value ->
                     if (value == SwipeToDismissBoxValue.EndToStart) {
@@ -63,7 +60,7 @@ fun BookshelfTab(
                     ) {
                         Icon(
                             Icons.Rounded.DeleteOutline,
-                            contentDescription = "删除书籍",
+                            contentDescription = l10n.t("删除书籍", "Delete Book"),
                             tint = Color.White,
                         )
                     }

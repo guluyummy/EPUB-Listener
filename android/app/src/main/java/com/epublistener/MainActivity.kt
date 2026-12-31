@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.epublistener.ui.*
+import uniffi.epub_core.AppLanguage
 import uniffi.epub_core.AppearanceMode
 
 class MainActivity : ComponentActivity() {
@@ -42,6 +43,7 @@ private fun EpubListenerAppShell(vm: LibraryViewModel = viewModel()) {
         AppearanceMode.DARK -> true
     }
     val palette = if (isDark) AppleDarkGreyPalette else AppleLightPalette
+    val l10n = L10n(state.settings?.language ?: AppLanguage.SYSTEM)
 
     val colorScheme = if (isDark) {
         darkColorScheme(
@@ -76,13 +78,13 @@ private fun EpubListenerAppShell(vm: LibraryViewModel = viewModel()) {
     }
 
     MaterialTheme(colorScheme = colorScheme) {
-        EpubListenerRoot(vm = vm, state = state, palette = palette)
+        EpubListenerRoot(vm = vm, state = state, palette = palette, l10n = l10n)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EpubListenerRoot(vm: LibraryViewModel, state: UiState, palette: AppPalette) {
+private fun EpubListenerRoot(vm: LibraryViewModel, state: UiState, palette: AppPalette, l10n: L10n) {
     var tab by remember { mutableIntStateOf(0) }
     var showFullPlayer by remember { mutableStateOf(false) }
     var showChapters by remember { mutableStateOf(false) }
@@ -111,6 +113,7 @@ private fun EpubListenerRoot(vm: LibraryViewModel, state: UiState, palette: AppP
         FullPlayerScreen(
             state = state,
             palette = palette,
+            l10n = l10n,
             vm = vm,
             onClose = { showFullPlayer = false },
             onShowChapters = { showChapters = true },
@@ -127,7 +130,7 @@ private fun EpubListenerRoot(vm: LibraryViewModel, state: UiState, palette: AppP
                     ),
                     title = {
                         Text(
-                            if (tab == 0) "听书" else "设置",
+                            if (tab == 0) l10n.t("听书", "Listen") else l10n.t("设置", "Settings"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             fontWeight = FontWeight.SemiBold,
@@ -136,7 +139,7 @@ private fun EpubListenerRoot(vm: LibraryViewModel, state: UiState, palette: AppP
                     actions = {
                         if (tab == 0) {
                             IconButton(onClick = { openDoc.launch(arrayOf("*/*")) }) {
-                                Icon(Icons.Rounded.Add, contentDescription = "导入电子书")
+                                Icon(Icons.Rounded.Add, contentDescription = l10n.t("导入电子书", "Import Book"))
                             }
                         }
                     },
@@ -148,6 +151,7 @@ private fun EpubListenerRoot(vm: LibraryViewModel, state: UiState, palette: AppP
                         MiniPlayerBar(
                             state = state,
                             palette = palette,
+                            l10n = l10n,
                             onTogglePlay = vm::togglePlayPause,
                             onExpand = { showFullPlayer = true },
                             onDismiss = vm::dismissMiniPlayer,
@@ -158,13 +162,13 @@ private fun EpubListenerRoot(vm: LibraryViewModel, state: UiState, palette: AppP
                             selected = tab == 0,
                             onClick = { tab = 0 },
                             icon = { Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null) },
-                            label = { Text("书架") },
+                            label = { Text(l10n.t("书架", "Library")) },
                         )
                         NavigationBarItem(
                             selected = tab == 1,
                             onClick = { tab = 1 },
                             icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-                            label = { Text("设置") },
+                            label = { Text(l10n.t("设置", "Settings")) },
                         )
                     }
                 }
@@ -178,7 +182,7 @@ private fun EpubListenerRoot(vm: LibraryViewModel, state: UiState, palette: AppP
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(err, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.weight(1f), fontSize = 12.sp)
-                            TextButton(onClick = vm::clearError) { Text("关闭") }
+                            TextButton(onClick = vm::clearError) { Text(l10n.t("关闭", "Close")) }
                         }
                     }
                 }
@@ -187,6 +191,7 @@ private fun EpubListenerRoot(vm: LibraryViewModel, state: UiState, palette: AppP
                     BookshelfTab(
                         state = state,
                         palette = palette,
+                        l10n = l10n,
                         onOpen = { book ->
                             vm.openBook(book)
                             showFullPlayer = true
@@ -194,7 +199,7 @@ private fun EpubListenerRoot(vm: LibraryViewModel, state: UiState, palette: AppP
                         onRemove = vm::removeBook,
                     )
                 } else {
-                    SettingsTab(state = state, palette = palette, vm = vm)
+                    SettingsTab(state = state, palette = palette, l10n = l10n, vm = vm)
                 }
             }
         }
@@ -204,6 +209,7 @@ private fun EpubListenerRoot(vm: LibraryViewModel, state: UiState, palette: AppP
         ChapterListSheet(
             state = state,
             palette = palette,
+            l10n = l10n,
             onDismiss = { showChapters = false },
             onSelectChapter = { idx -> vm.selectChapter(idx, autoPlay = state.isPlaying) },
         )

@@ -25,7 +25,7 @@ struct GlassPlayerBar: View {
                 HStack(spacing: LGToken.glassGroupSpacing) {
                     CircularGlassIconButton(
                         systemImage: "backward.fill",
-                        accessibilityLabel: "上一句",
+                        accessibilityLabel: store.l10n.t("上一段", "Previous"),
                         size: LGToken.controlMd,
                         action: store.previousSentence
                     )
@@ -38,7 +38,7 @@ struct GlassPlayerBar: View {
                     } else {
                         CircularGlassIconButton(
                             systemImage: store.isPlaying ? "pause.fill" : "play.fill",
-                            accessibilityLabel: store.isPlaying ? "暂停" : "播放",
+                            accessibilityLabel: store.isPlaying ? store.l10n.t("暂停", "Pause") : store.l10n.t("播放", "Play"),
                             size: LGToken.controlLg,
                             prominent: true,
                             action: store.togglePlayPause
@@ -47,7 +47,7 @@ struct GlassPlayerBar: View {
 
                     CircularGlassIconButton(
                         systemImage: "forward.fill",
-                        accessibilityLabel: "下一句",
+                        accessibilityLabel: store.l10n.t("下一段", "Next"),
                         size: LGToken.controlMd,
                         action: store.nextSentence
                     )
@@ -118,9 +118,12 @@ struct MiniPlayerBar: View {
             let progressRatio: Double = totalSentences > 0
                 ? Double(currentSentence) / Double(totalSentences)
                 : 0.0
-            let progressText = totalChapters > 0
-                ? "第 \(Int(store.currentChapterIndex) + 1)/\(totalChapters) 章 · \(currentSentence)/\(totalSentences) 句"
-                : "\(currentSentence)/\(totalSentences) 句"
+            let progressText = store.l10n.miniProgress(
+                chapter: Int(store.currentChapterIndex) + 1,
+                totalChapters: totalChapters,
+                current: currentSentence,
+                total: totalSentences
+            )
 
             let shape = RoundedRectangle(cornerRadius: LGToken.radiusXl, style: .continuous)
             let dismissProgress = min(1.0, abs(dragOffset) / 160.0)
@@ -147,7 +150,7 @@ struct MiniPlayerBar: View {
                     } else {
                         CircularGlassIconButton(
                             systemImage: store.isPlaying ? "pause.fill" : "play.fill",
-                            accessibilityLabel: store.isPlaying ? "暂停" : "播放",
+                            accessibilityLabel: store.isPlaying ? store.l10n.t("暂停", "Pause") : store.l10n.t("播放", "Play"),
                             size: LGToken.controlMd,
                             prominent: true,
                             action: store.togglePlayPause

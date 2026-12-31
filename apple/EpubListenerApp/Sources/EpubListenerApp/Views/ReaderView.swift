@@ -20,14 +20,14 @@ struct ReaderView: View {
 
                     if store.isLoadingChapter {
                         Spacer()
-                        ProgressView("正在加载章节…")
+                        ProgressView(store.l10n.t("正在加载章节…", "Loading chapter…"))
                             .tint(LGToken.accent)
                         Spacer()
                     } else if let chapter = store.currentChapter, !chapter.sentences.isEmpty {
                         readingBody(chapter: chapter)
                     } else {
                         Spacer()
-                        Text("本章暂无可朗读文本")
+                        Text(store.l10n.t("本章暂无可朗读文本", "No readable text in this chapter"))
                             .foregroundStyle(LGToken.inkSecondary)
                         Spacer()
                     }
@@ -48,7 +48,7 @@ struct ReaderView: View {
                 .frame(width: 320, height: 380)
         }
         #else
-        .navigationTitle(store.currentChapter?.title ?? store.selectedBook?.title ?? "听书")
+        .navigationTitle(store.currentChapter?.title ?? store.selectedBook?.title ?? store.l10n.t("听书", "Listen"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let onDismiss {
@@ -58,7 +58,7 @@ struct ReaderView: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(LGToken.inkPrimary)
                     }
-                    .accessibilityLabel("收起播放页")
+                    .accessibilityLabel(store.l10n.t("收起播放页", "Dismiss Player"))
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -68,7 +68,9 @@ struct ReaderView: View {
                     Image(systemName: store.settings.readerMode ? "list.number" : "doc.plaintext")
                         .foregroundStyle(LGToken.inkPrimary)
                 }
-                .accessibilityLabel(store.settings.readerMode ? "切换到单句列表" : "切换到整篇阅读")
+                .accessibilityLabel(store.settings.readerMode
+                    ? store.l10n.t("切换到单句列表", "Switch to List View")
+                    : store.l10n.t("切换到整篇阅读", "Switch to Reader View"))
 
                 Button {
                     showChapters = true
@@ -76,17 +78,17 @@ struct ReaderView: View {
                     Image(systemName: "list.bullet")
                         .foregroundStyle(LGToken.inkPrimary)
                 }
-                .accessibilityLabel("章节目录")
+                .accessibilityLabel(store.l10n.t("章节目录", "Chapters"))
             }
         }
         .sheet(isPresented: $showChapters) {
             NavigationStack {
                 chapterListContent
-                    .navigationTitle("章节目录")
+                    .navigationTitle(store.l10n.t("章节目录", "Chapters"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("关闭") { showChapters = false }
+                            Button(store.l10n.t("关闭", "Close")) { showChapters = false }
                         }
                     }
             }
@@ -249,7 +251,7 @@ struct ReaderView: View {
             Image(systemName: "headphones")
                 .font(.system(size: 40, weight: .light))
                 .foregroundStyle(LGToken.inkTertiary)
-            Text("选择或导入一本书开始听书")
+            Text(store.l10n.t("选择或导入一本书开始听书", "Select or import a book to start listening"))
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(LGToken.inkSecondary)
             Spacer()

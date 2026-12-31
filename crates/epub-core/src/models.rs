@@ -123,6 +123,14 @@ pub enum AppearanceMode {
     Dark,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, uniffi::Enum)]
+pub enum AppLanguage {
+    #[default]
+    System,
+    Zh,
+    En,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct AppSettings {
     pub font_size: f32,
@@ -130,6 +138,8 @@ pub struct AppSettings {
     pub default_speed: f32,
     #[serde(default)]
     pub appearance: AppearanceMode,
+    #[serde(default)]
+    pub language: AppLanguage,
     pub tts: TtsConfig,
 }
 
@@ -140,6 +150,7 @@ impl Default for AppSettings {
             reader_mode: true,
             default_speed: 1.0,
             appearance: AppearanceMode::System,
+            language: AppLanguage::System,
             tts: TtsConfig::default(),
         }
     }

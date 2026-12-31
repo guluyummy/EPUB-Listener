@@ -1823,6 +1823,7 @@ data class AppSettings (
     var `readerMode`: kotlin.Boolean, 
     var `defaultSpeed`: kotlin.Float, 
     var `appearance`: AppearanceMode, 
+    var `language`: AppLanguage, 
     var `tts`: TtsConfig
 ) {
     
@@ -1839,6 +1840,7 @@ public object FfiConverterTypeAppSettings: FfiConverterRustBuffer<AppSettings> {
             FfiConverterBoolean.read(buf),
             FfiConverterFloat.read(buf),
             FfiConverterTypeAppearanceMode.read(buf),
+            FfiConverterTypeAppLanguage.read(buf),
             FfiConverterTypeTtsConfig.read(buf),
         )
     }
@@ -1848,6 +1850,7 @@ public object FfiConverterTypeAppSettings: FfiConverterRustBuffer<AppSettings> {
             FfiConverterBoolean.allocationSize(value.`readerMode`) +
             FfiConverterFloat.allocationSize(value.`defaultSpeed`) +
             FfiConverterTypeAppearanceMode.allocationSize(value.`appearance`) +
+            FfiConverterTypeAppLanguage.allocationSize(value.`language`) +
             FfiConverterTypeTtsConfig.allocationSize(value.`tts`)
     )
 
@@ -1856,6 +1859,7 @@ public object FfiConverterTypeAppSettings: FfiConverterRustBuffer<AppSettings> {
             FfiConverterBoolean.write(value.`readerMode`, buf)
             FfiConverterFloat.write(value.`defaultSpeed`, buf)
             FfiConverterTypeAppearanceMode.write(value.`appearance`, buf)
+            FfiConverterTypeAppLanguage.write(value.`language`, buf)
             FfiConverterTypeTtsConfig.write(value.`tts`, buf)
     }
 }
@@ -2187,6 +2191,37 @@ public object FfiConverterTypeTtsConfig: FfiConverterRustBuffer<TtsConfig> {
             FfiConverterTypeAudioDenoiseLevel.write(value.`denoiseLevel`, buf)
     }
 }
+
+
+
+
+enum class AppLanguage {
+    
+    SYSTEM,
+    ZH,
+    EN;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAppLanguage: FfiConverterRustBuffer<AppLanguage> {
+    override fun read(buf: ByteBuffer) = try {
+        AppLanguage.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: AppLanguage) = 4UL
+
+    override fun write(value: AppLanguage, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
 
 
 

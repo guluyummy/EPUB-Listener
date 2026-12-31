@@ -12,15 +12,20 @@ struct SettingsView: View {
         var id: TtsEngineMode { mode }
     }
 
-    private let engineOptions: [EngineOption] = [
-        EngineOption(mode: .offlineKokoro, title: "Kokoro", subtitle: "离线朗读", icon: "waveform"),
-        EngineOption(mode: .system, title: "系统语音", subtitle: "无需下载", icon: "speaker.wave.2"),
-        EngineOption(mode: .onlineApi, title: "在线语音", subtitle: "联网合成", icon: "cloud"),
-    ]
+    private var engineOptions: [EngineOption] {
+        let l10n = store.l10n
+        return [
+            EngineOption(mode: .offlineKokoro, title: "Kokoro", subtitle: l10n.t("离线朗读", "Offline TTS"), icon: "waveform"),
+            EngineOption(mode: .system, title: l10n.t("系统语音", "System Voice"), subtitle: l10n.t("无需下载", "Built-in OS"), icon: "speaker.wave.2"),
+            EngineOption(mode: .onlineApi, title: l10n.t("在线语音", "Online API"), subtitle: l10n.t("联网合成", "Cloud / Local Server"), icon: "cloud"),
+        ]
+    }
 
     var body: some View {
+        let l10n = store.l10n
+
         List {
-            // MARK: - 朗读引擎
+            // MARK: - 朗读引擎 / Speech Engine
             Section {
                 ForEach(engineOptions) { option in
                     let selected = store.settings.tts.mode == option.mode
@@ -45,7 +50,7 @@ struct SettingsView: View {
                                             Circle()
                                                 .fill(engineReady ? LGToken.statusReady : LGToken.statusWarning)
                                                 .frame(width: 5, height: 5)
-                                            Text(engineReady ? "已就绪" : "未就绪")
+                                            Text(engineReady ? l10n.t("已就绪", "Ready") : l10n.t("未就绪", "Not Ready"))
                                                 .font(.system(size: 10, weight: .medium))
                                                 .foregroundStyle(engineReady ? LGToken.inkSecondary : LGToken.statusWarning)
                                         }
@@ -75,10 +80,10 @@ struct SettingsView: View {
                     .listRowBackground(LGToken.card)
                 }
 
-                // 音色 + 试听（紧凑合并）
+                // 音色 + 试听 / Voice + Preview
                 if store.settings.tts.mode == .offlineKokoro {
                     HStack(spacing: 10) {
-                        Picker("音色", selection: Binding<String>(
+                        Picker(l10n.t("音色", "Voice"), selection: Binding<String>(
                             get: { store.settings.tts.kokoroVoice },
                             set: {
                                 store.settings.tts.kokoroVoice = $0
@@ -86,7 +91,7 @@ struct SettingsView: View {
                             }
                         )) {
                             ForEach(store.curatedVoices, id: \.self) { voice in
-                                Text(VoiceLabel.displayName(voice)).tag(voice)
+                                Text(l10n.voiceName(voice)).tag(voice)
                             }
                         }
                         .foregroundStyle(LGToken.inkPrimary)
@@ -97,7 +102,7 @@ struct SettingsView: View {
                     .listRowBackground(LGToken.card)
                 } else if store.settings.tts.mode == .system {
                     HStack {
-                        Text(store.statusBanner ?? "系统自带语音")
+                        Text(store.statusBanner ?? l10n.t("系统自带语音", "System default voice"))
                             .font(.system(size: 14))
                             .foregroundStyle(LGToken.inkSecondary)
                             .lineLimit(1)
@@ -107,7 +112,7 @@ struct SettingsView: View {
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                     .listRowBackground(LGToken.card)
                 } else if store.settings.tts.mode == .onlineApi {
-                    Picker("服务商", selection: Binding<TtsApiProvider>(
+                    Picker(l10n.t("服务商", "Provider"), selection: Binding<TtsApiProvider>(
                         get: { store.settings.tts.provider },
                         set: { provider in
                             store.settings.tts.provider = provider
@@ -123,27 +128,27 @@ struct SettingsView: View {
                             store.saveSettings()
                         }
                     )) {
-                        Text("OpenAI 兼容").tag(TtsApiProvider.openAi)
-                        Text("通义语音").tag(TtsApiProvider.qwen)
+                        Text(l10n.t("OpenAI 兼容", "OpenAI Compatible")).tag(TtsApiProvider.openAi)
+                        Text(l10n.t("通义语音", "Qwen TTS")).tag(TtsApiProvider.qwen)
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                     .listRowBackground(LGToken.card)
 
-                    TextField("接口地址", text: Binding(
+                    TextField(l10n.t("接口地址", "Base URL"), text: Binding(
                         get: { store.settings.tts.baseUrl },
                         set: { store.settings.tts.baseUrl = $0; store.saveSettings() }
                     ))
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                     .listRowBackground(LGToken.card)
 
-                    SecureField("密钥", text: Binding(
+                    SecureField(l10n.t("密钥", "API Key"), text: Binding(
                         get: { store.settings.tts.apiKey },
                         set: { store.settings.tts.apiKey = $0; store.saveSettings() }
                     ))
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                     .listRowBackground(LGToken.card)
 
-                    TextField("模型", text: Binding(
+                    TextField(l10n.t("模型", "Model"), text: Binding(
                         get: { store.settings.tts.model },
                         set: { store.settings.tts.model = $0; store.saveSettings() }
                     ))
@@ -151,7 +156,7 @@ struct SettingsView: View {
                     .listRowBackground(LGToken.card)
 
                     HStack(spacing: 10) {
-                        TextField("音色", text: Binding(
+                        TextField(l10n.t("音色", "Voice"), text: Binding(
                             get: { store.settings.tts.voice },
                             set: { store.settings.tts.voice = $0; store.saveSettings() }
                         ))
@@ -161,14 +166,13 @@ struct SettingsView: View {
                     .listRowBackground(LGToken.card)
                 }
             } header: {
-                sectionHeader("朗读引擎")
+                sectionHeader(l10n.t("朗读引擎", "Speech Engine"))
             }
 
-            // MARK: - 阅读排版
+            // MARK: - 阅读排版 / Reading
             Section {
                 VStack(alignment: .leading, spacing: 10) {
-                    // 所见即所得字号实时预览
-                    Text("静下来听一本书，时间会走得慢一些。微风吹过山谷，带来松针的清香。")
+                    Text(l10n.previewSample)
                         .font(.system(size: CGFloat(store.settings.fontSize), design: .serif))
                         .foregroundStyle(LGToken.inkPrimary)
                         .lineSpacing(5)
@@ -182,7 +186,7 @@ struct SettingsView: View {
                         )
 
                     HStack {
-                        Text("正文字号")
+                        Text(l10n.t("正文字号", "Font Size"))
                             .font(.system(size: 14))
                             .foregroundStyle(LGToken.inkPrimary)
                         Spacer()
@@ -215,7 +219,7 @@ struct SettingsView: View {
                 .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 10, trailing: 16))
                 .listRowBackground(LGToken.card)
 
-                Toggle("整篇阅读视图", isOn: Binding(
+                Toggle(l10n.t("整篇阅读视图", "Full Page View"), isOn: Binding(
                     get: { store.settings.readerMode },
                     set: {
                         store.settings.readerMode = $0
@@ -228,15 +232,15 @@ struct SettingsView: View {
                 .listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16))
                 .listRowBackground(LGToken.card)
             } header: {
-                sectionHeader("阅读排版")
+                sectionHeader(l10n.t("阅读排版", "Reading"))
             }
 
-            // MARK: - 外观（横向三联迷你缩略卡）
+            // MARK: - 外观与语言 / Appearance & Language
             Section {
                 HStack(spacing: 12) {
                     AppearanceThumbnailButton(
                         mode: .system,
-                        title: "跟随系统",
+                        title: l10n.t("跟随系统", "Auto"),
                         selected: store.settings.appearance == .system
                     ) {
                         store.settings.appearance = .system
@@ -244,7 +248,7 @@ struct SettingsView: View {
                     }
                     AppearanceThumbnailButton(
                         mode: .light,
-                        title: "浅色",
+                        title: l10n.t("浅色", "Light"),
                         selected: store.settings.appearance == .light
                     ) {
                         store.settings.appearance = .light
@@ -252,7 +256,7 @@ struct SettingsView: View {
                     }
                     AppearanceThumbnailButton(
                         mode: .dark,
-                        title: "深色",
+                        title: l10n.t("深色", "Dark"),
                         selected: store.settings.appearance == .dark
                     ) {
                         store.settings.appearance = .dark
@@ -262,8 +266,23 @@ struct SettingsView: View {
                 .padding(.vertical, 6)
                 .listRowInsets(EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14))
                 .listRowBackground(LGToken.card)
+
+                Picker(l10n.t("界面语言", "Language"), selection: Binding<AppLanguage>(
+                    get: { store.settings.language },
+                    set: {
+                        store.settings.language = $0
+                        store.saveSettings()
+                    }
+                )) {
+                    Text(l10n.t("跟随系统", "System")).tag(AppLanguage.system)
+                    Text("简体中文").tag(AppLanguage.zh)
+                    Text("English").tag(AppLanguage.en)
+                }
+                .foregroundStyle(LGToken.inkPrimary)
+                .listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16))
+                .listRowBackground(LGToken.card)
             } header: {
-                sectionHeader("外观")
+                sectionHeader(l10n.t("外观与语言", "Appearance & Language"))
             }
         }
         #if os(iOS)
@@ -271,7 +290,7 @@ struct SettingsView: View {
         .environment(\.defaultMinListRowHeight, 40)
         #else
         .listStyle(.inset)
-        .frame(width: 520, height: 540)
+        .frame(width: 520, height: 560)
         #endif
         .scrollContentBackground(.hidden)
         .background(LGToken.background)
@@ -286,7 +305,8 @@ struct SettingsView: View {
     }
 
     private var previewVoiceButton: some View {
-        Button {
+        let l10n = store.l10n
+        return Button {
             store.testVoice()
         } label: {
             HStack(spacing: 4) {
@@ -298,7 +318,7 @@ struct SettingsView: View {
                     Image(systemName: "play.fill")
                         .font(.system(size: 9, weight: .semibold))
                 }
-                Text(store.isSynthesizing ? "合成中" : "试听")
+                Text(store.isSynthesizing ? l10n.t("合成中", "Synthesizing") : l10n.t("试听", "Preview"))
                     .font(.system(size: 12, weight: .semibold))
             }
             .foregroundStyle(LGToken.accent)

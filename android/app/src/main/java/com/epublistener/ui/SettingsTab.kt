@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.epublistener.LibraryViewModel
 import com.epublistener.UiState
+import uniffi.epub_core.AppLanguage
 import uniffi.epub_core.AppearanceMode
 import uniffi.epub_core.TtsEngineMode
 
@@ -37,17 +38,22 @@ private data class AppearanceChoice(
 )
 
 @Composable
-fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewModel) {
+fun SettingsTab(state: UiState, palette: AppPalette, l10n: L10n, vm: LibraryViewModel) {
     val cfg = state.settings ?: return
     val engines = listOf(
-        EngineChoice(TtsEngineMode.OFFLINE_KOKORO, "Kokoro", "离线朗读", Icons.Rounded.GraphicEq),
-        EngineChoice(TtsEngineMode.SYSTEM, "系统语音", "无需下载", Icons.Rounded.RecordVoiceOver),
-        EngineChoice(TtsEngineMode.ONLINE_API, "在线语音", "联网合成", Icons.Rounded.Cloud),
+        EngineChoice(TtsEngineMode.OFFLINE_KOKORO, "Kokoro", l10n.t("离线朗读", "Offline TTS"), Icons.Rounded.GraphicEq),
+        EngineChoice(TtsEngineMode.SYSTEM, l10n.t("系统语音", "System Voice"), l10n.t("无需下载", "Built-in OS"), Icons.Rounded.RecordVoiceOver),
+        EngineChoice(TtsEngineMode.ONLINE_API, l10n.t("在线语音", "Online API"), l10n.t("联网合成", "Cloud / Local Server"), Icons.Rounded.Cloud),
     )
     val appearances = listOf(
-        AppearanceChoice(AppearanceMode.SYSTEM, "跟随系统"),
-        AppearanceChoice(AppearanceMode.LIGHT, "浅色"),
-        AppearanceChoice(AppearanceMode.DARK, "深色"),
+        AppearanceChoice(AppearanceMode.SYSTEM, l10n.t("跟随系统", "Auto")),
+        AppearanceChoice(AppearanceMode.LIGHT, l10n.t("浅色", "Light")),
+        AppearanceChoice(AppearanceMode.DARK, l10n.t("深色", "Dark")),
+    )
+    val languages = listOf(
+        AppLanguage.SYSTEM to l10n.t("跟随系统", "System"),
+        AppLanguage.ZH to "简体中文",
+        AppLanguage.EN to "English",
     )
 
     LazyColumn(
@@ -57,7 +63,7 @@ fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewModel) {
     ) {
         // 朗读引擎分组
         item {
-            SettingsGroup(title = "朗读引擎", palette = palette) {
+            SettingsGroup(title = l10n.t("朗读引擎", "Speech Engine"), palette = palette) {
                 engines.forEachIndexed { idx, option ->
                     val selected = cfg.tts.mode == option.mode
                     Row(
@@ -94,7 +100,7 @@ fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewModel) {
                                         ) {
                                             Surface(color = palette.ready, shape = CircleShape, modifier = Modifier.size(5.dp)) {}
                                             Spacer(Modifier.width(4.dp))
-                                            Text("已就绪", fontSize = 10.sp, color = palette.inkMuted, fontWeight = FontWeight.Medium)
+                                            Text(l10n.t("已就绪", "Ready"), fontSize = 10.sp, color = palette.inkMuted, fontWeight = FontWeight.Medium)
                                         }
                                     }
                                 }
@@ -121,10 +127,10 @@ fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewModel) {
         if (activeVoices.isNotEmpty()) {
             item {
                 SettingsGroup(
-                    title = "音色",
+                    title = l10n.t("音色", "Voice"),
                     palette = palette,
                     trailingHeader = {
-                        PreviewVoicePill(isSynthesizing = state.isSynthesizing, palette = palette, onClick = vm::testVoice)
+                        PreviewVoicePill(isSynthesizing = state.isSynthesizing, palette = palette, l10n = l10n, onClick = vm::testVoice)
                     },
                 ) {
                     activeVoices.forEachIndexed { idx, voice ->
@@ -137,7 +143,7 @@ fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                voiceDisplayName(voice),
+                                l10n.voiceName(voice),
                                 fontSize = 14.sp,
                                 color = palette.ink,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -166,14 +172,14 @@ fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewModel) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            state.statusBanner ?: "试听当前语音",
+                            state.statusBanner ?: l10n.t("试听当前语音", "Preview current voice"),
                             fontSize = 14.sp,
                             color = palette.inkMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        PreviewVoicePill(isSynthesizing = state.isSynthesizing, palette = palette, onClick = vm::testVoice)
+                        PreviewVoicePill(isSynthesizing = state.isSynthesizing, palette = palette, l10n = l10n, onClick = vm::testVoice)
                     }
                 }
             }
@@ -181,7 +187,7 @@ fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewModel) {
 
         // 阅读排版分组（带实时字号预览）
         item {
-            SettingsGroup(title = "阅读排版", palette = palette) {
+            SettingsGroup(title = l10n.t("阅读排版", "Reading"), palette = palette) {
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(
                         color = palette.bg,
@@ -189,7 +195,7 @@ fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            "静下来听一本书，时间会走得慢一些。微风吹过山谷，带来松针的清香。",
+                            l10n.previewSample,
                             fontSize = cfg.fontSize.sp,
                             lineHeight = (cfg.fontSize * 1.55f).sp,
                             color = palette.ink,
@@ -199,7 +205,7 @@ fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewModel) {
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("正文字号", fontSize = 14.sp, color = palette.ink, modifier = Modifier.weight(1f))
+                        Text(l10n.t("正文字号", "Font Size"), fontSize = 14.sp, color = palette.ink, modifier = Modifier.weight(1f))
                         Text("${cfg.fontSize.toInt()} pt", fontSize = 12.sp, color = palette.inkMuted)
                     }
                     Slider(
@@ -219,7 +225,7 @@ fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewModel) {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("整篇阅读视图", fontSize = 15.sp, color = palette.ink, modifier = Modifier.weight(1f))
+                    Text(l10n.t("整篇阅读视图", "Full Page View"), fontSize = 15.sp, color = palette.ink, modifier = Modifier.weight(1f))
                     Switch(
                         checked = cfg.readerMode,
                         onCheckedChange = { checked -> vm.updateSettings { it.copy(readerMode = checked) } },
@@ -232,9 +238,9 @@ fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewModel) {
             }
         }
 
-        // 外观分组（横向三联迷你缩略卡）
+        // 外观与语言分组
         item {
-            SettingsGroup(title = "外观", palette = palette) {
+            SettingsGroup(title = l10n.t("外观与语言", "Appearance & Language"), palette = palette) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -251,6 +257,31 @@ fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewModel) {
                         )
                     }
                 }
+                HorizontalDivider(color = palette.border)
+                languages.forEachIndexed { idx, (lang, label) ->
+                    val selected = cfg.language == lang
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { vm.updateSettings { it.copy(language = lang) } }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            label,
+                            fontSize = 14.sp,
+                            color = palette.ink,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (selected) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    if (idx < languages.lastIndex) {
+                        HorizontalDivider(color = palette.border)
+                    }
+                }
             }
         }
     }
@@ -260,6 +291,7 @@ fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewModel) {
 private fun PreviewVoicePill(
     isSynthesizing: Boolean,
     palette: AppPalette,
+    l10n: L10n,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -276,11 +308,11 @@ private fun PreviewVoicePill(
             if (isSynthesizing) {
                 CircularProgressIndicator(color = palette.accent, modifier = Modifier.size(11.dp), strokeWidth = 1.8.dp)
                 Spacer(Modifier.width(4.dp))
-                Text("合成中", fontSize = 12.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
+                Text(l10n.t("合成中", "Synthesizing"), fontSize = 12.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
             } else {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(2.dp))
-                Text("试听", fontSize = 12.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
+                Text(l10n.t("试听", "Preview"), fontSize = 12.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
             }
         }
     }

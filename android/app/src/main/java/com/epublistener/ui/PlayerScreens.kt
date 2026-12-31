@@ -29,6 +29,7 @@ import com.epublistener.UiState
 fun MiniPlayerBar(
     state: UiState,
     palette: AppPalette,
+    l10n: L10n,
     onTogglePlay: () -> Unit,
     onExpand: () -> Unit,
     onDismiss: () -> Unit,
@@ -38,11 +39,7 @@ fun MiniPlayerBar(
     val totalSentences = state.chapter?.sentences?.size ?: 0
     val currentSentence = if (totalSentences > 0) state.sentenceIndex.toInt() + 1 else 0
     val progress = if (totalSentences > 0) currentSentence.toFloat() / totalSentences.toFloat() else 0f
-    val subtitle = if (totalChapters > 0) {
-        "第 ${state.chapterIndex.toInt() + 1}/$totalChapters 章 · $currentSentence/$totalSentences 句"
-    } else {
-        "$currentSentence/$totalSentences 句"
-    }
+    val subtitle = l10n.miniProgress(state.chapterIndex.toInt() + 1, totalChapters, currentSentence, totalSentences)
 
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
@@ -109,7 +106,7 @@ fun MiniPlayerBar(
                         ) {
                             Icon(
                                 if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (state.isPlaying) "暂停" else "播放",
+                                contentDescription = if (state.isPlaying) l10n.t("暂停", "Pause") else l10n.t("播放", "Play"),
                             )
                         }
                     }
@@ -130,6 +127,7 @@ fun MiniPlayerBar(
 fun FullPlayerScreen(
     state: UiState,
     palette: AppPalette,
+    l10n: L10n,
     vm: LibraryViewModel,
     onClose: () -> Unit,
     onShowChapters: () -> Unit,
@@ -156,13 +154,13 @@ fun FullPlayerScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onClose) {
-                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "收起播放页")
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = l10n.t("收起播放页", "Dismiss"))
                     }
                 },
                 title = {
                     Column {
                         Text(
-                            state.selectedBook?.title ?: "听书",
+                            state.selectedBook?.title ?: l10n.t("听书", "Listen"),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -181,7 +179,7 @@ fun FullPlayerScreen(
                 },
                 actions = {
                     IconButton(onClick = onShowChapters) {
-                        Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, contentDescription = "章节目录")
+                        Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, contentDescription = l10n.t("章节目录", "Chapters"))
                     }
                 },
             )
@@ -287,6 +285,7 @@ fun FullPlayerScreen(
 fun ChapterListSheet(
     state: UiState,
     palette: AppPalette,
+    l10n: L10n,
     onDismiss: () -> Unit,
     onSelectChapter: (UInt) -> Unit,
 ) {
@@ -295,7 +294,7 @@ fun ChapterListSheet(
         onDismissRequest = onDismiss,
         containerColor = palette.bg,
     ) {
-        Text("章节目录", modifier = Modifier.padding(16.dp), fontWeight = FontWeight.SemiBold, color = palette.ink)
+        Text(l10n.t("章节目录", "Chapters"), modifier = Modifier.padding(16.dp), fontWeight = FontWeight.SemiBold, color = palette.ink)
         LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
             items(chapters) { ch ->
                 val active = ch.index == state.chapterIndex

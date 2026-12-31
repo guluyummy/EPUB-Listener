@@ -1,12 +1,14 @@
 # 听书 · EPUB Listener
 
-一款专为沉浸式听书打造的跨平台 **离线优先有声电子书阅读器**，采用 **Rust 核心（UniFFI）** + **原生 SwiftUI（iOS / macOS）** + **原生 Jetpack Compose（Android）** 重构，搭配 **Apple Books 风格极简黑白** 界面设计。双端内置 **Kokoro-82M v1.1 多语种离线语音引擎**（原生支持中英无缝混读），同时支持系统语音与自建本地/云端 TTS 后端，兼顾零延迟离线可用性与高拟真音质。
+**简体中文** | [English](./README_EN.md)
+
+一款专为沉浸式听书打造的跨平台 **离线优先有声电子书阅读器**，采用 **Rust 核心（UniFFI）** + **原生 SwiftUI（iOS / macOS）** + **原生 Jetpack Compose（Android）** 重构，搭配 **Apple Books 风格极简黑白** 界面设计。双端内置 **Kokoro-82M v1.1 多语种离线语音引擎**（原生支持中英无缝混读与段落级连贯朗读），同时支持系统语音与自建本地/云端 TTS 后端，兼顾零延迟离线可用性与高拟真音质。
 
 **支持格式**：EPUB / TXT / HTML
 
-> **当前版本**：v0.3.0（Rust Core + 原生双端重构版）
+> **当前版本**：v0.3.0（Rust Core + 原生双端重构版，支持中英双语界面）
 > **客户端形态**：共享 Rust 核心（`epub-core`）+ SwiftUI（iOS 17+ / macOS）+ Jetpack Compose（Android ARM64）
-> **安装包**：iOS 未签名 `EpubListener-iOS.ipa`（**97 MB**）/ Android `epub_listener_rust_snapdragon_arm64.apk`（**171 MB**）
+> **安装包**：iOS 未签名 `EpubListener-iOS.ipa`（**99 MB**）/ Android `epub_listener_rust_snapdragon_arm64.apk`（**110 MB**）
 
 ---
 

@@ -10,17 +10,17 @@ struct BookshelfSidebar: View {
         VStack(spacing: 0) {
             #if os(macOS)
             HStack {
-                Label("书架", systemImage: "books.vertical")
+                Label(store.l10n.t("书架", "Library"), systemImage: "books.vertical")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(LGToken.inkPrimary)
                 Spacer()
                 CircularGlassIconButton(
                     systemImage: "plus",
-                    accessibilityLabel: "导入电子书",
+                    accessibilityLabel: store.l10n.t("导入电子书", "Import Book"),
                     size: LGToken.controlSm,
                     action: onImport
                 )
-                .help("导入电子书（⌘O）")
+                .help(store.l10n.t("导入电子书（⌘O）", "Import Book (⌘O)"))
             }
             .padding(.horizontal, LGToken.space4)
             .padding(.vertical, LGToken.space3)
@@ -34,16 +34,16 @@ struct BookshelfSidebar: View {
                     Image(systemName: "book.closed")
                         .font(.system(size: 32, weight: .light))
                         .foregroundStyle(LGToken.inkTertiary)
-                    Text("书架为空")
+                    Text(store.l10n.t("书架为空", "Library is Empty"))
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(LGToken.inkSecondary)
-                    Text("支持导入 EPUB、TXT 与 HTML 电子书")
+                    Text(store.l10n.t("支持导入 EPUB、TXT 与 HTML 电子书", "Import EPUB, TXT, or HTML books"))
                         .font(.system(size: 12))
                         .foregroundStyle(LGToken.inkTertiary)
                         .multilineTextAlignment(.center)
                     HStack(spacing: LGToken.glassGroupSpacing) {
-                        PrimaryGlassButton("导入电子书", systemImage: "square.and.arrow.down", compact: true, action: onImport)
-                        Button("载入示例书") {
+                        PrimaryGlassButton(store.l10n.t("导入电子书", "Import Book"), systemImage: "square.and.arrow.down", compact: true, action: onImport)
+                        Button(store.l10n.t("载入示例书", "Sample Book")) {
                             store.importDemoBook()
                         }
                         .font(.system(size: 13, weight: .medium))
@@ -75,13 +75,13 @@ struct BookshelfSidebar: View {
                     }
                 )) {
                     ForEach(store.books, id: \.id) { book in
-                        BookRowView(book: book, cover: store.coverCache[book.id])
+                        BookRowView(book: book, cover: store.coverCache[book.id], l10n: store.l10n)
                             .tag(book.id)
                             .contextMenu {
                                 Button(role: .destructive) {
                                     store.removeBook(book)
                                 } label: {
-                                    Label("从书架移除", systemImage: "trash")
+                                    Label(store.l10n.t("从书架移除", "Remove"), systemImage: "trash")
                                 }
                             }
                     }
@@ -98,7 +98,7 @@ struct BookshelfSidebar: View {
                                 Task { await store.openBook(book) }
                             }
                         } label: {
-                            BookRowView(book: book, cover: store.coverCache[book.id])
+                            BookRowView(book: book, cover: store.coverCache[book.id], l10n: store.l10n)
                         }
                         .listRowBackground(Color.clear)
                         .listRowSeparatorTint(LGToken.hairlineDivider)
@@ -106,7 +106,7 @@ struct BookshelfSidebar: View {
                             Button(role: .destructive) {
                                 store.removeBook(book)
                             } label: {
-                                Label("删除", systemImage: "trash")
+                                Label(store.l10n.t("删除", "Delete"), systemImage: "trash")
                             }
                             .tint(LGToken.statusError)
                         }
@@ -124,6 +124,7 @@ struct BookshelfSidebar: View {
 private struct BookRowView: View {
     let book: Book
     let cover: PlatformImage?
+    let l10n: L10n
 
     var body: some View {
         HStack(spacing: LGToken.space3) {
@@ -165,10 +166,6 @@ private struct BookRowView: View {
     }
 
     private var subtitleText: String {
-        let trimmedAuthor = book.author.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmedAuthor.isEmpty {
-            return "\(book.chapters.count) 章"
-        }
-        return "\(trimmedAuthor) · \(book.chapters.count) 章"
+        l10n.chapterSubtitle(author: book.author, chapters: book.chapters.count)
     }
 }

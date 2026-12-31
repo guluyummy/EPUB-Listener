@@ -24,7 +24,7 @@ struct EpubListenerApp: App {
 
     var body: some Scene {
         #if os(macOS)
-        WindowGroup("听书") {
+        WindowGroup(store.l10n.t("听书", "EPUB Listener")) {
             ContentView(store: store)
                 .preferredColorScheme(store.preferredColorScheme)
                 .tint(LGToken.accent)
@@ -33,23 +33,23 @@ struct EpubListenerApp: App {
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("导入电子书…") {
+                Button(store.l10n.t("导入电子书…", "Import Book…")) {
                     NotificationCenter.default.post(name: .epubImportRequested, object: nil)
                 }
                 .keyboardShortcut("o", modifiers: .command)
             }
-            CommandMenu("播放") {
-                Button(store.isPlaying ? "暂停" : "开始朗读") {
+            CommandMenu(store.l10n.t("播放", "Playback")) {
+                Button(store.isPlaying ? store.l10n.t("暂停", "Pause") : store.l10n.t("开始朗读", "Play")) {
                     store.togglePlayPause()
                 }
                 .keyboardShortcut(.space, modifiers: [])
 
-                Button("上一句") {
+                Button(store.l10n.t("上一段", "Previous")) {
                     store.previousSentence()
                 }
                 .keyboardShortcut(.leftArrow, modifiers: .command)
 
-                Button("下一句") {
+                Button(store.l10n.t("下一段", "Next")) {
                     store.nextSentence()
                 }
                 .keyboardShortcut(.rightArrow, modifiers: .command)
