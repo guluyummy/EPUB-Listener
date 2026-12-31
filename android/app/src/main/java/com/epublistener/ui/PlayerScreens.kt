@@ -14,6 +14,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.epublistener.LibraryViewModel
 import com.epublistener.UiState
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -134,6 +136,7 @@ fun FullPlayerScreen(
 ) {
     val sentences = state.chapter?.sentences.orEmpty()
     val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(state.sentenceIndex) {
         val idx = state.sentenceIndex.toInt()
@@ -252,26 +255,50 @@ fun FullPlayerScreen(
                 .padding(padding)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 14.dp),
-            ) {
-                itemsIndexed(sentences) { idx, text ->
-                    val active = idx.toUInt() == state.sentenceIndex
-                    Surface(
-                        color = if (active) palette.accent.copy(alpha = 0.11f) else Color.Transparent,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth().clickable { vm.jumpToSentence(idx.toUInt()) },
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(top = 14.dp, bottom = 68.dp),
+                ) {
+                    itemsIndexed(sentences) { idx, text ->
+                        val active = idx.toUInt() == state.sentenceIndex
+                        Surface(
+                            color = if (active) palette.accent.copy(alpha = 0.11f) else Color.Transparent,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().clickable { vm.jumpToSentence(idx.toUInt()) },
+                        ) {
+                            Text(
+                                text = text,
+                                fontSize = (state.settings?.fontSize ?: 17f).sp,
+                                lineHeight = ((state.settings?.fontSize ?: 17f) * 1.6f).sp,
+                                color = if (active) palette.ink else palette.inkMuted,
+                                fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+                if (sentences.isNotEmpty()) {
+                    SmallFloatingActionButton(
+                        onClick = {
+                            val idx = state.sentenceIndex.toInt()
+                            if (idx in sentences.indices) {
+                                coroutineScope.launch { listState.animateScrollToItem(idx) }
+                            }
+                        },
+                        containerColor = palette.card,
+                        contentColor = palette.ink,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(14.dp),
                     ) {
-                        Text(
-                            text = text,
-                            fontSize = (state.settings?.fontSize ?: 17f).sp,
-                            lineHeight = ((state.settings?.fontSize ?: 17f) * 1.6f).sp,
-                            color = if (active) palette.ink else palette.inkMuted,
-                            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        Icon(
+                            Icons.Rounded.MyLocation,
+                            contentDescription = l10n.t("定位到当前播放", "Locate current playback"),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }

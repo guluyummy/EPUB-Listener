@@ -41,7 +41,8 @@ private data class AppearanceChoice(
 fun SettingsTab(state: UiState, palette: AppPalette, l10n: L10n, vm: LibraryViewModel) {
     val cfg = state.settings ?: return
     val engines = listOf(
-        EngineChoice(TtsEngineMode.OFFLINE_KOKORO, "Kokoro", l10n.t("离线朗读", "Offline TTS"), Icons.Rounded.GraphicEq),
+        EngineChoice(TtsEngineMode.OFFLINE_KOKORO, "Kokoro", l10n.t("离线多音色", "Offline Multi-Voice"), Icons.Rounded.GraphicEq),
+        EngineChoice(TtsEngineMode.OFFLINE_MATCHA, "Matcha", l10n.t("离线清晰", "Offline Crisp"), Icons.Rounded.AutoAwesome),
         EngineChoice(TtsEngineMode.SYSTEM, l10n.t("系统语音", "System Voice"), l10n.t("无需下载", "Built-in OS"), Icons.Rounded.RecordVoiceOver),
         EngineChoice(TtsEngineMode.ONLINE_API, l10n.t("在线语音", "Online API"), l10n.t("联网合成", "Cloud / Local Server"), Icons.Rounded.Cloud),
     )

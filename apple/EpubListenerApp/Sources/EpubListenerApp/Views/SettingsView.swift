@@ -15,7 +15,8 @@ struct SettingsView: View {
     private var engineOptions: [EngineOption] {
         let l10n = store.l10n
         return [
-            EngineOption(mode: .offlineKokoro, title: "Kokoro", subtitle: l10n.t("离线朗读", "Offline TTS"), icon: "waveform"),
+            EngineOption(mode: .offlineKokoro, title: "Kokoro", subtitle: l10n.t("离线多音色", "Offline Multi-Voice"), icon: "waveform"),
+            EngineOption(mode: .offlineMatcha, title: "Matcha", subtitle: l10n.t("离线清晰", "Offline Crisp"), icon: "waveform.path"),
             EngineOption(mode: .system, title: l10n.t("系统语音", "System Voice"), subtitle: l10n.t("无需下载", "Built-in OS"), icon: "speaker.wave.2"),
             EngineOption(mode: .onlineApi, title: l10n.t("在线语音", "Online API"), subtitle: l10n.t("联网合成", "Cloud / Local Server"), icon: "cloud"),
         ]
@@ -99,6 +100,17 @@ struct SettingsView: View {
                         previewVoiceButton
                     }
                     .listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16))
+                    .listRowBackground(LGToken.card)
+                } else if store.settings.tts.mode == .offlineMatcha {
+                    HStack {
+                        Text(store.statusBanner ?? l10n.t("标准清晰女声", "Standard crisp voice"))
+                            .font(.system(size: 14))
+                            .foregroundStyle(LGToken.inkSecondary)
+                            .lineLimit(1)
+                        Spacer()
+                        previewVoiceButton
+                    }
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                     .listRowBackground(LGToken.card)
                 } else if store.settings.tts.mode == .system {
                     HStack {
@@ -334,6 +346,8 @@ struct SettingsView: View {
         switch store.settings.tts.mode {
         case .offlineKokoro:
             return store.isKokoroBundled
+        case .offlineMatcha:
+            return store.isMatchaBundled
         case .system:
             return true
         case .onlineApi:

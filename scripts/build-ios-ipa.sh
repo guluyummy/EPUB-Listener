@@ -77,6 +77,19 @@ cp "$ROOT_DIR/target/aarch64-apple-ios/release/libepub_core.dylib" "$APP_BUNDLE/
 install_name_tool -id "@rpath/libepub_core.dylib" "$APP_BUNDLE/Frameworks/libepub_core.dylib"
 codesign --force --sign - "$APP_BUNDLE/Frameworks/libepub_core.dylib"
 
+SHERPA_FW_CANDIDATES=(
+  "$ROOT_DIR/apple/Vendor/SherpaOnnxC.framework"
+  "$HOME/.pub-cache/hosted/pub.dev/sherpa_onnx_ios-2.0.3/ios/sherpa_onnx_ios/SherpaOnnxC.xcframework/ios-arm64/SherpaOnnxC.framework"
+)
+for fw in "${SHERPA_FW_CANDIDATES[@]}"; do
+  if [ -d "$fw" ]; then
+    cp -R "$fw" "$APP_BUNDLE/Frameworks/SherpaOnnxC.framework"
+    codesign --force --sign - "$APP_BUNDLE/Frameworks/SherpaOnnxC.framework/SherpaOnnxC"
+    codesign --force --sign - "$APP_BUNDLE/Frameworks/SherpaOnnxC.framework"
+    break
+  fi
+done
+
 SWIFT_SOURCES=()
 while IFS= read -r file; do
   SWIFT_SOURCES+=("$file")
@@ -120,7 +133,7 @@ xcrun --sdk iphoneos swiftc \
   -o "$APP_BUNDLE/EpubListenerApp" \
   "${SWIFT_SOURCES[@]}"
 
-echo "[5/6] Bundling Kokoro CoreML (fp32 Vocoder_v2, bilingual zh+en G2P) & Info.plist..."
+echo "[5/6] Bundling Kokoro CoreML (fp32 Vocoder_v2, bilingual zh+en G2P), Matcha-zh-en & Info.plist..."
 if [ -d "$ROOT_DIR/models/kokoro-ios-coreml/kokoro-82m-coreml" ]; then
   mkdir -p "$APP_BUNDLE/KokoroModels/kokoro-82m-coreml"
   rsync -a --exclude 'g2pw' --exclude 'KokoroVocoder.mlmodelc' \
@@ -130,6 +143,10 @@ fi
 if [ -f "$ROOT_DIR/android/app/src/main/assets/models/kokoro/lexicon-us-en.txt" ]; then
   cp "$ROOT_DIR/android/app/src/main/assets/models/kokoro/lexicon-us-en.txt" \
     "$APP_BUNDLE/KokoroModels/lexicon-us-en.txt"
+fi
+if [ -d "$ROOT_DIR/models/matcha-zh-en" ]; then
+  mkdir -p "$APP_BUNDLE/MatchaModels"
+  rsync -a "$ROOT_DIR/models/matcha-zh-en/" "$APP_BUNDLE/MatchaModels/"
 fi
 if [ -d "$FLUID_PRODUCTS/FluidAudio_LuxTtsG2pResources.bundle" ]; then
   cp -R "$FLUID_PRODUCTS/FluidAudio_LuxTtsG2pResources.bundle" "$APP_BUNDLE/"
@@ -178,9 +195,9 @@ cat > "$APP_BUNDLE/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.3.0</string>
+    <string>0.4.0</string>
     <key>CFBundleVersion</key>
-    <string>3</string>
+    <string>4</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>LSSupportsOpeningDocumentsInPlace</key>

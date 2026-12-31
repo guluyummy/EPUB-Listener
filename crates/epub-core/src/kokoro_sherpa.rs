@@ -23,6 +23,13 @@ pub const KOKORO_REQUIRED_FILES: &[&str] = &[
     "espeak-ng-data",
 ];
 
+pub const MATCHA_REQUIRED_FILES: &[&str] = &[
+    "model-steps-3.onnx",
+    "vocos-16khz-univ.onnx",
+    "lexicon.txt",
+    "tokens.txt",
+];
+
 pub fn missing_kokoro_files(dir: &str) -> Vec<String> {
     let trimmed = dir.trim();
     if trimmed.is_empty() {
@@ -33,6 +40,22 @@ pub fn missing_kokoro_files(dir: &str) -> Vec<String> {
     }
     let root = Path::new(trimmed);
     KOKORO_REQUIRED_FILES
+        .iter()
+        .filter(|name| !root.join(name).exists())
+        .map(|s| (*s).to_string())
+        .collect()
+}
+
+pub fn missing_matcha_files(dir: &str) -> Vec<String> {
+    let trimmed = dir.trim();
+    if trimmed.is_empty() {
+        return MATCHA_REQUIRED_FILES
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+    }
+    let root = Path::new(trimmed);
+    MATCHA_REQUIRED_FILES
         .iter()
         .filter(|name| !root.join(name).exists())
         .map(|s| (*s).to_string())
@@ -188,9 +211,19 @@ static SHERPA_API: OnceLock<Result<SherpaApi, String>> = OnceLock::new();
 
 fn load_sherpa_api() -> Result<&'static SherpaApi, CoreError> {
     let res = SHERPA_API.get_or_init(|| unsafe {
+        #[cfg(target_os = "ios")]
+        let candidates = [
+            "@executable_path/Frameworks/SherpaOnnxC.framework/SherpaOnnxC",
+            "@rpath/SherpaOnnxC.framework/SherpaOnnxC",
+            "SherpaOnnxC.framework/SherpaOnnxC",
+        ];
         #[cfg(target_os = "macos")]
-        let candidates = ["libsherpa-onnx-c-api.dylib"];
-        #[cfg(not(target_os = "macos"))]
+        let candidates = [
+            "@executable_path/../Frameworks/SherpaOnnxC.framework/SherpaOnnxC",
+            "@rpath/SherpaOnnxC.framework/SherpaOnnxC",
+            "libsherpa-onnx-c-api.dylib",
+        ];
+        #[cfg(not(any(target_os = "ios", target_os = "macos")))]
         let candidates = ["libsherpa-onnx-c-api.so"];
 
         let mut handle: *mut c_void = std::ptr::null_mut();
@@ -204,7 +237,7 @@ fn load_sherpa_api() -> Result<&'static SherpaApi, CoreError> {
         }
         if handle.is_null() {
             return Err(
-                "未加载 libsherpa-onnx-c-api 动态库（Android 请确认 jniLibs/arm64-v8a 包含 libsherpa-onnx-c-api.so 与 libonnxruntime.so）"
+                "未加载 sherpa-onnx 运行库（请确认安装包已内置 SherpaOnnxC.framework 或 libsherpa-onnx-c-api.so）"
                     .to_string(),
             );
         }
@@ -268,7 +301,7 @@ pub fn synthesize_kokoro_sherpa(
     } else {
         provider.trim()
     };
-    let cache_key = format!("{model_dir}|{threads}|{normalized_provider}");
+    let cache_key = format!("kokoro|{model_dir}|{threads}|{normalized_provider}");
 
     let mutex = CACHED_TTS.get_or_init(|| Mutex::new(None));
     let mut guard = mutex.lock().map_err(|_| CoreError::Tts {
@@ -473,6 +506,217 @@ fn create_kokoro_instance(
     if ptr.is_null() {
         return Err(CoreError::Tts {
             detail: format!("创建 sherpa-onnx Kokoro 引擎失败（provider={provider}）"),
+        });
+    }
+    Ok(ptr)
+}
+
+pub fn synthesize_matcha_sherpa(
+    model_dir: &str,
+    text: &str,
+    speed: f32,
+    num_threads: u32,
+    provider: &str,
+    denoise: AudioDenoiseLevel,
+) -> Result<SynthesizedAudio, CoreError> {
+    let missing = missing_matcha_files(model_dir);
+    if !missing.is_empty() {
+        return Err(CoreError::InvalidConfig {
+            detail: format!("Matcha 模型目录缺少文件: {}", missing.join(", ")),
+        });
+    }
+
+    let api = load_sherpa_api()?;
+    let threads = num_threads.clamp(1, 8) as c_int;
+    let normalized_provider = match provider.trim() {
+        "cpu" | "coreml" | "nnapi" | "xnnpack" => provider.trim(),
+        _ => "cpu",
+    };
+    let cache_key = format!("matcha|{model_dir}|{threads}|{normalized_provider}");
+
+    let mutex = CACHED_TTS.get_or_init(|| Mutex::new(None));
+    let mut guard = mutex.lock().map_err(|_| CoreError::Tts {
+        detail: "Matcha TTS engine lock poisoned".to_string(),
+    })?;
+
+    let needs_init = match guard.as_ref() {
+        Some(cached) => cached.key != cache_key,
+        None => true,
+    };
+
+    if needs_init {
+        if let Some(old) = guard.take() {
+            unsafe { (api.destroy)(old.ptr) };
+        }
+        let ptr = create_matcha_instance(api, Path::new(model_dir), threads, normalized_provider)?;
+        *guard = Some(CachedEngine {
+            key: cache_key,
+            ptr,
+        });
+    }
+
+    let tts_ptr = guard.as_ref().unwrap().ptr;
+    let c_text = CString::new(text.trim()).map_err(|_| CoreError::Tts {
+        detail: "朗读文本包含非法 NUL 字节".to_string(),
+    })?;
+    let clamped_speed = speed.clamp(0.5, 2.5);
+
+    let audio_ptr = unsafe { (api.generate)(tts_ptr, c_text.as_ptr(), 0, clamped_speed) };
+    if audio_ptr.is_null() {
+        return Err(CoreError::Tts {
+            detail: "Matcha 离线合成返回空音频".to_string(),
+        });
+    }
+
+    let (mut samples, sample_rate) = unsafe {
+        let audio = &*audio_ptr;
+        let len = audio.n.max(0) as usize;
+        let sr = audio.sample_rate.max(16_000) as u32;
+        let slice = if len > 0 && !audio.samples.is_null() {
+            std::slice::from_raw_parts(audio.samples, len).to_vec()
+        } else {
+            Vec::new()
+        };
+        (api.destroy_audio)(audio_ptr);
+        (slice, sr)
+    };
+
+    if samples.is_empty() {
+        return Err(CoreError::Tts {
+            detail: "Matcha 离线合成音频长度为 0".to_string(),
+        });
+    }
+
+    process_pcm_f32(&mut samples, sample_rate, denoise);
+    let wav = encode_wav_pcm16(&samples, sample_rate);
+    let (sr, duration_ms) = inspect_wav(&wav);
+
+    Ok(SynthesizedAudio {
+        audio_bytes: wav,
+        mime_type: "audio/wav".to_string(),
+        sample_rate: sr,
+        duration_ms,
+    })
+}
+
+fn create_matcha_instance(
+    api: &SherpaApi,
+    root: &Path,
+    num_threads: c_int,
+    provider: &str,
+) -> Result<*mut c_void, CoreError> {
+    let empty = CString::new("").unwrap();
+    let to_cstr = |p: String| -> Result<CString, CoreError> {
+        CString::new(p).map_err(|_| CoreError::InvalidConfig {
+            detail: "模型路径包含非法字符".to_string(),
+        })
+    };
+
+    let acoustic = to_cstr(root.join("model-steps-3.onnx").to_string_lossy().into_owned())?;
+    let vocoder = to_cstr(root.join("vocos-16khz-univ.onnx").to_string_lossy().into_owned())?;
+    let lexicon = to_cstr(root.join("lexicon.txt").to_string_lossy().into_owned())?;
+    let tokens = to_cstr(root.join("tokens.txt").to_string_lossy().into_owned())?;
+    let data_dir = if root.join("espeak-ng-data").exists() {
+        to_cstr(root.join("espeak-ng-data").to_string_lossy().into_owned())?
+    } else {
+        empty.clone()
+    };
+
+    let mut fsts = Vec::new();
+    for name in ["phone-zh.fst", "date-zh.fst", "number-zh.fst"] {
+        let p = root.join(name);
+        if p.exists() {
+            fsts.push(p.to_string_lossy().into_owned());
+        }
+    }
+    let rule_fsts = to_cstr(fsts.join(","))?;
+    let c_provider = to_cstr(provider.to_string())?;
+
+    let cfg = SherpaOnnxOfflineTtsConfig {
+        model: SherpaOnnxOfflineTtsModelConfig {
+            vits: SherpaOnnxOfflineTtsVitsModelConfig {
+                model: empty.as_ptr(),
+                lexicon: empty.as_ptr(),
+                tokens: empty.as_ptr(),
+                data_dir: empty.as_ptr(),
+                noise_scale: 0.667,
+                noise_scale_w: 0.8,
+                length_scale: 1.0,
+                dict_dir: empty.as_ptr(),
+            },
+            num_threads,
+            debug: 0,
+            provider: c_provider.as_ptr(),
+            matcha: SherpaOnnxOfflineTtsMatchaModelConfig {
+                acoustic_model: acoustic.as_ptr(),
+                vocoder: vocoder.as_ptr(),
+                lexicon: lexicon.as_ptr(),
+                tokens: tokens.as_ptr(),
+                data_dir: data_dir.as_ptr(),
+                noise_scale: 0.667,
+                length_scale: 1.0,
+                dict_dir: empty.as_ptr(),
+            },
+            kokoro: SherpaOnnxOfflineTtsKokoroModelConfig {
+                model: empty.as_ptr(),
+                voices: empty.as_ptr(),
+                tokens: empty.as_ptr(),
+                data_dir: empty.as_ptr(),
+                length_scale: 1.0,
+                dict_dir: empty.as_ptr(),
+                lexicon: empty.as_ptr(),
+                lang: empty.as_ptr(),
+            },
+            kitten: SherpaOnnxOfflineTtsKittenModelConfig {
+                model: empty.as_ptr(),
+                voices: empty.as_ptr(),
+                tokens: empty.as_ptr(),
+                data_dir: empty.as_ptr(),
+                length_scale: 1.0,
+                lexicon: empty.as_ptr(),
+            },
+            zipvoice: SherpaOnnxOfflineTtsZipVoiceModelConfig {
+                tokens: empty.as_ptr(),
+                encoder: empty.as_ptr(),
+                decoder: empty.as_ptr(),
+                vocoder: empty.as_ptr(),
+                data_dir: empty.as_ptr(),
+                lexicon: empty.as_ptr(),
+                feat_scale: 0.1,
+                t_shift: 0.5,
+                target_rms: 0.1,
+                guidance_scale: 1.0,
+            },
+            pocket: SherpaOnnxOfflineTtsPocketModelConfig {
+                lm_flow: empty.as_ptr(),
+                lm_main: empty.as_ptr(),
+                encoder: empty.as_ptr(),
+                decoder: empty.as_ptr(),
+                text_conditioner: empty.as_ptr(),
+                vocab_json: empty.as_ptr(),
+                token_scores_json: empty.as_ptr(),
+                voice_embedding_cache_capacity: 50,
+            },
+            supertonic: SherpaOnnxOfflineTtsSupertonicModelConfig {
+                duration_predictor: empty.as_ptr(),
+                text_encoder: empty.as_ptr(),
+                vector_estimator: empty.as_ptr(),
+                vocoder: empty.as_ptr(),
+                tts_json: empty.as_ptr(),
+                unicode_indexer: empty.as_ptr(),
+                voice_style: empty.as_ptr(),
+            },
+        },
+        rule_fsts: rule_fsts.as_ptr(),
+        max_num_sentences: 1,
+        rule_fars: empty.as_ptr(),
+        silence_scale: 0.2,
+    };
+
+    let ptr = unsafe { (api.create)(&cfg) };
+    if ptr.is_null() {
+        return Err(CoreError::Tts {
+            detail: format!("创建 sherpa-onnx Matcha 引擎失败（provider={provider}）"),
         });
     }
     Ok(ptr)

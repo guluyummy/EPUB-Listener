@@ -152,32 +152,56 @@ struct ReaderView: View {
 
     private func readingBody(chapter: ChapterContent) -> some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                PaperPanelCard(cornerRadius: LGToken.radiusXl) {
-                    VStack(alignment: .leading, spacing: LGToken.space4) {
-                        if store.settings.readerMode {
-                            ForEach(Array(chapter.blocks.enumerated()), id: \.offset) { _, block in
-                                blockView(block)
-                            }
-                        } else {
-                            ForEach(Array(chapter.sentences.enumerated()), id: \.offset) { idx, sentence in
-                                sentenceRow(index: UInt32(idx), text: sentence)
-                                    .id(UInt32(idx))
+            ZStack(alignment: .bottomTrailing) {
+                ScrollView {
+                    PaperPanelCard(cornerRadius: LGToken.radiusXl) {
+                        VStack(alignment: .leading, spacing: LGToken.space4) {
+                            if store.settings.readerMode {
+                                ForEach(Array(chapter.blocks.enumerated()), id: \.offset) { _, block in
+                                    blockView(block)
+                                }
+                            } else {
+                                ForEach(Array(chapter.sentences.enumerated()), id: \.offset) { idx, sentence in
+                                    sentenceRow(index: UInt32(idx), text: sentence)
+                                        .id(UInt32(idx))
+                                }
                             }
                         }
+                        .padding(horizontalPadding)
+                        .frame(maxWidth: 740, alignment: .leading)
                     }
-                    .padding(horizontalPadding)
-                    .frame(maxWidth: 740, alignment: .leading)
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.top, LGToken.space3)
+                    .padding(.bottom, 112)
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(.horizontal, horizontalPadding)
-                .padding(.top, LGToken.space3)
-                .padding(.bottom, 112)
-                .frame(maxWidth: .infinity)
-            }
-            .onChange(of: store.currentSentenceIndex) { _, newIdx in
-                withAnimation(.easeOut(duration: 0.24)) {
-                    proxy.scrollTo(newIdx, anchor: .center)
+                .onChange(of: store.currentSentenceIndex) { _, newIdx in
+                    withAnimation(.easeOut(duration: 0.24)) {
+                        proxy.scrollTo(newIdx, anchor: .center)
+                    }
                 }
+
+                // Quick-locate floating icon to jump back to the currently playing paragraph.
+                Button {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        proxy.scrollTo(store.currentSentenceIndex, anchor: .center)
+                    }
+                } label: {
+                    Image(systemName: "scope")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(LGToken.inkPrimary)
+                        .frame(width: 36, height: 36)
+                        .background(
+                            Circle()
+                                .fill(LGToken.card.opacity(0.95))
+                                .overlay(Circle().strokeBorder(LGToken.cardSubtleBorder, lineWidth: 0.5))
+                                .shadow(color: LGToken.inkPrimary.opacity(0.10), radius: 8, y: 2)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(store.l10n.t("定位到当前播放", "Locate current playback"))
+                .padding(.trailing, horizontalPadding + 4)
+                .padding(.bottom, bottomBarPadding + 68)
             }
         }
     }

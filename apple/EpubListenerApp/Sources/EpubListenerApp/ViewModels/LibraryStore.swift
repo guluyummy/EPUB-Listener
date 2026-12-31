@@ -16,6 +16,7 @@ final class LibraryStore: ObservableObject {
     @Published var isSynthesizing: Bool = false
     @Published var isLoadingChapter: Bool = false
     @Published var isKokoroBundled: Bool = false
+    @Published var isMatchaBundled: Bool = false
     @Published var curatedVoices: [String] = [
         "zf_001", "zf_002", "zf_003", "zf_004", "zf_005",
         "zm_009", "zm_010", "zm_011", "af_maple", "af_sol",
@@ -35,6 +36,7 @@ final class LibraryStore: ObservableObject {
             voice: "alloy",
             kokoroModelDir: "",
             kokoroVoice: "zf_001",
+            matchaModelDir: "",
             executionProvider: "coreml-ane",
             numThreads: 4,
             denoiseLevel: .light
@@ -79,6 +81,17 @@ final class LibraryStore: ObservableObject {
             self.engine = eng
             self.books = eng.listBooks()
             self.settings = eng.getSettings()
+            if let resURL = Bundle.main.resourceURL {
+                let matchaDir = resURL.appendingPathComponent("MatchaModels", isDirectory: true)
+                let acoustic = matchaDir.appendingPathComponent("model-steps-3.onnx")
+                if FileManager.default.fileExists(atPath: acoustic.path) {
+                    self.isMatchaBundled = true
+                    if self.settings.tts.matchaModelDir != matchaDir.path {
+                        self.settings.tts.matchaModelDir = matchaDir.path
+                        try? eng.saveSettings(settings: self.settings)
+                    }
+                }
+            }
             self.curatedVoices = eng.curatedKokoroVoices()
             self.audio.setSpeed(self.settings.defaultSpeed)
 
@@ -431,6 +444,14 @@ final class LibraryStore: ObservableObject {
         switch mode {
         case .offlineKokoro:
             return try await kokoroCoreML.synthesize(text: text, voice: voice, speed: speed)
+        case .offlineMatcha:
+            guard let engine else {
+                throw NSError(domain: "LibraryStore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Rust 引擎未初始化"])
+            }
+            return try await Task.detached(priority: .userInitiated) {
+                let res = try engine.synthesizeSentence(text: text, speed: speed)
+                return Data(res.audioBytes)
+            }.value
         case .onlineApi:
             guard let engine else {
                 throw NSError(domain: "LibraryStore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Rust 引擎未初始化"])

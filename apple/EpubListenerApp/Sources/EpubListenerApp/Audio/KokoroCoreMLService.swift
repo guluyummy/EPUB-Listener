@@ -88,10 +88,152 @@ actor KokoroCoreMLService {
             )
         }
         let targetVoice = voice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "zf_001" : voice
-        // Normalize Chinese numbers/currencies BEFORE inserting English IPA so Nemo TN
-        // does not alter IPA stress/vowel symbols.
-        let tnNormalized = NemoTextNormalizer.normalize(text, language: .mandarin)
-        let bilingualInput = englishG2P.phonemizeEnglishWords(in: tnNormalized)
-        return try await mgr.synthesize(text: bilingualInput, voice: targetVoice, speed: max(0.5, min(2.0, speed)))
+        let clampedSpeed = max(0.5, min(2.0, speed))
+
+        // Split long paragraphs internally into crisp <= 45-char sub-clauses so every
+        // Kokoro BiLSTM/ALBERT pass stays in its short-utterance sweet spot (< ~160 phonemes)
+        // and never drifts into slurred articulation halfway through a paragraph.
+        let subChunks = splitIntoCrispSubChunks(text, maxChars: 45)
+        guard subChunks.count > 1 else {
+            let tnNormalized = NemoTextNormalizer.normalize(text, language: .mandarin)
+            let bilingualInput = englishG2P.phonemizeEnglishWords(in: tnNormalized)
+            return try await mgr.synthesize(text: bilingualInput, voice: targetVoice, speed: clampedSpeed)
+        }
+
+        var combinedSamples: [Float] = []
+        var sampleRate = 24_000
+        for (idx, chunk) in subChunks.enumerated() {
+            let tnNormalized = NemoTextNormalizer.normalize(chunk.text, language: .mandarin)
+            let bilingualInput = englishG2P.phonemizeEnglishWords(in: tnNormalized)
+            let res = try await mgr.synthesizeDetailed(text: bilingualInput, voice: targetVoice, speed: clampedSpeed)
+            sampleRate = res.sampleRate
+            let trimmed = trimSilenceEdges(res.samples, keepLeading: idx == 0)
+            combinedSamples.append(contentsOf: trimmed)
+            if idx + 1 < subChunks.count {
+                let pauseSamples = Int(Double(sampleRate) * chunk.pauseSeconds)
+                if pauseSamples > 0 {
+                    combinedSamples.append(contentsOf: repeatElement(Float(0), count: pauseSamples))
+                }
+            }
+        }
+
+        if combinedSamples.isEmpty {
+            let tnNormalized = NemoTextNormalizer.normalize(text, language: .mandarin)
+            let bilingualInput = englishG2P.phonemizeEnglishWords(in: tnNormalized)
+            return try await mgr.synthesize(text: bilingualInput, voice: targetVoice, speed: clampedSpeed)
+        }
+
+        return try AudioWAV.data(from: combinedSamples, sampleRate: Double(sampleRate), normalize: false)
+    }
+
+    private struct SubChunk {
+        let text: String
+        let pauseSeconds: Double
+    }
+
+    private func splitIntoCrispSubChunks(_ text: String, maxChars: Int) -> [SubChunk] {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count > maxChars else {
+            return [SubChunk(text: trimmed, pauseSeconds: 0)]
+        }
+
+        let sentenceEnds: Set<Character> = ["。", "！", "？", "!", "?", "；", ";", "…"]
+        let clauseEnds: Set<Character> = ["，", ",", "、", "：", ":"]
+        let closers: Set<Character> = ["”", "」", "』", "》", "）", ")", "\"", "'"]
+
+        // First break at sentence boundaries.
+        var atomic: [SubChunk] = []
+        var cur = ""
+        let chars = Array(trimmed)
+        var i = 0
+        while i < chars.count {
+            let ch = chars[i]
+            cur.append(ch)
+            if sentenceEnds.contains(ch) {
+                while i + 1 < chars.count && closers.contains(chars[i + 1]) {
+                    i += 1
+                    cur.append(chars[i])
+                }
+                let piece = cur.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !piece.isEmpty {
+                    atomic.append(SubChunk(text: piece, pauseSeconds: 0.16))
+                }
+                cur = ""
+            }
+            i += 1
+        }
+        let tail = cur.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !tail.isEmpty {
+            atomic.append(SubChunk(text: tail, pauseSeconds: 0.16))
+        }
+
+        // Break any still-long sentence at clause punctuation (or soft midpoint).
+        var refined: [SubChunk] = []
+        for item in atomic {
+            if item.text.count <= maxChars {
+                refined.append(item)
+                continue
+            }
+            var seg = ""
+            let sChars = Array(item.text)
+            for j in 0..<sChars.count {
+                let c = sChars[j]
+                seg.append(c)
+                if clauseEnds.contains(c) && seg.count >= 16 {
+                    let p = seg.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !p.isEmpty {
+                        refined.append(SubChunk(text: p, pauseSeconds: 0.08))
+                    }
+                    seg = ""
+                } else if seg.count >= maxChars {
+                    let p = seg.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !p.isEmpty {
+                        refined.append(SubChunk(text: p, pauseSeconds: 0.04))
+                    }
+                    seg = ""
+                }
+            }
+            let rem = seg.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !rem.isEmpty {
+                refined.append(SubChunk(text: rem, pauseSeconds: item.pauseSeconds))
+            } else if !refined.isEmpty {
+                let last = refined.removeLast()
+                refined.append(SubChunk(text: last.text, pauseSeconds: item.pauseSeconds))
+            }
+        }
+
+        // Merge tiny consecutive pieces (<= 14 chars) as long as combined <= maxChars.
+        var merged: [SubChunk] = []
+        for item in refined {
+            if let last = merged.last,
+               last.text.count + item.text.count <= maxChars,
+               (last.text.count <= 14 || item.text.count <= 14) {
+                merged[merged.count - 1] = SubChunk(
+                    text: last.text + item.text,
+                    pauseSeconds: item.pauseSeconds
+                )
+            } else {
+                merged.append(item)
+            }
+        }
+        return merged.isEmpty ? [SubChunk(text: trimmed, pauseSeconds: 0)] : merged
+    }
+
+    private func trimSilenceEdges(_ samples: [Float], keepLeading: Bool) -> ArraySlice<Float> {
+        guard samples.count > 480 else { return samples[...] }
+        let threshold: Float = 0.0025
+        var start = 0
+        if !keepLeading {
+            while start < samples.count && abs(samples[start]) < threshold {
+                start += 1
+            }
+            start = max(0, start - 240)
+        }
+        var end = samples.count - 1
+        while end > start && abs(samples[end]) < threshold {
+            end -= 1
+        }
+        end = min(samples.count - 1, end + 360)
+        return samples[start...end]
     }
 }

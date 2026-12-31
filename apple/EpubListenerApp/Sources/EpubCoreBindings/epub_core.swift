@@ -1472,13 +1472,14 @@ public struct TtsConfig {
     public var voice: String
     public var kokoroModelDir: String
     public var kokoroVoice: String
+    public var matchaModelDir: String
     public var executionProvider: String
     public var numThreads: UInt32
     public var denoiseLevel: AudioDenoiseLevel
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(mode: TtsEngineMode, provider: TtsApiProvider, baseUrl: String, apiKey: String, model: String, voice: String, kokoroModelDir: String, kokoroVoice: String, executionProvider: String, numThreads: UInt32, denoiseLevel: AudioDenoiseLevel) {
+    public init(mode: TtsEngineMode, provider: TtsApiProvider, baseUrl: String, apiKey: String, model: String, voice: String, kokoroModelDir: String, kokoroVoice: String, matchaModelDir: String, executionProvider: String, numThreads: UInt32, denoiseLevel: AudioDenoiseLevel) {
         self.mode = mode
         self.provider = provider
         self.baseUrl = baseUrl
@@ -1487,6 +1488,7 @@ public struct TtsConfig {
         self.voice = voice
         self.kokoroModelDir = kokoroModelDir
         self.kokoroVoice = kokoroVoice
+        self.matchaModelDir = matchaModelDir
         self.executionProvider = executionProvider
         self.numThreads = numThreads
         self.denoiseLevel = denoiseLevel
@@ -1524,6 +1526,9 @@ extension TtsConfig: Equatable, Hashable {
         if lhs.kokoroVoice != rhs.kokoroVoice {
             return false
         }
+        if lhs.matchaModelDir != rhs.matchaModelDir {
+            return false
+        }
         if lhs.executionProvider != rhs.executionProvider {
             return false
         }
@@ -1545,6 +1550,7 @@ extension TtsConfig: Equatable, Hashable {
         hasher.combine(voice)
         hasher.combine(kokoroModelDir)
         hasher.combine(kokoroVoice)
+        hasher.combine(matchaModelDir)
         hasher.combine(executionProvider)
         hasher.combine(numThreads)
         hasher.combine(denoiseLevel)
@@ -1568,6 +1574,7 @@ public struct FfiConverterTypeTtsConfig: FfiConverterRustBuffer {
                 voice: FfiConverterString.read(from: &buf), 
                 kokoroModelDir: FfiConverterString.read(from: &buf), 
                 kokoroVoice: FfiConverterString.read(from: &buf), 
+                matchaModelDir: FfiConverterString.read(from: &buf), 
                 executionProvider: FfiConverterString.read(from: &buf), 
                 numThreads: FfiConverterUInt32.read(from: &buf), 
                 denoiseLevel: FfiConverterTypeAudioDenoiseLevel.read(from: &buf)
@@ -1583,6 +1590,7 @@ public struct FfiConverterTypeTtsConfig: FfiConverterRustBuffer {
         FfiConverterString.write(value.voice, into: &buf)
         FfiConverterString.write(value.kokoroModelDir, into: &buf)
         FfiConverterString.write(value.kokoroVoice, into: &buf)
+        FfiConverterString.write(value.matchaModelDir, into: &buf)
         FfiConverterString.write(value.executionProvider, into: &buf)
         FfiConverterUInt32.write(value.numThreads, into: &buf)
         FfiConverterTypeAudioDenoiseLevel.write(value.denoiseLevel, into: &buf)
@@ -2195,6 +2203,10 @@ public enum TtsEngineMode {
      */
     case offlineKokoro
     /**
+     * Built-in offline Matcha-TTS zh-en (sherpa-onnx ONNX on both iOS and Android)
+     */
+    case offlineMatcha
+    /**
      * Native OS fallback speech (AVSpeechSynthesizer / Android TextToSpeech)
      */
     case system
@@ -2221,9 +2233,11 @@ public struct FfiConverterTypeTtsEngineMode: FfiConverterRustBuffer {
         
         case 1: return .offlineKokoro
         
-        case 2: return .system
+        case 2: return .offlineMatcha
         
-        case 3: return .onlineApi
+        case 3: return .system
+        
+        case 4: return .onlineApi
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -2237,12 +2251,16 @@ public struct FfiConverterTypeTtsEngineMode: FfiConverterRustBuffer {
             writeInt(&buf, Int32(1))
         
         
-        case .system:
+        case .offlineMatcha:
             writeInt(&buf, Int32(2))
         
         
-        case .onlineApi:
+        case .system:
             writeInt(&buf, Int32(3))
+        
+        
+        case .onlineApi:
+            writeInt(&buf, Int32(4))
         
         }
     }

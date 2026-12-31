@@ -76,20 +76,32 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             val kokoroDir = BundledModelInstaller.installIfNeeded(ctx) { done, total ->
                 _state.update { it.copy(bootMessage = "首次启动准备语音资源 ($done/$total)…") }
             }
+            val matchaDir = BundledModelInstaller.installMatchaIfNeeded(ctx) { done, total ->
+                _state.update { it.copy(bootMessage = "准备 Matcha 语音资源 ($done/$total)…") }
+            }
 
             val dataDir = File(ctx.filesDir, "epub_listener_rust")
             val eng = EpubCoreEngine(dataDir.absolutePath)
             engine = eng
 
-            // Ensure bundled Kokoro INT8 directory is wired into Rust settings.
+            // Ensure bundled Kokoro INT8 & Matcha directories are wired into Rust settings.
             var cfg = eng.getSettings()
-            if (cfg.tts.kokoroModelDir.isBlank() || !File(cfg.tts.kokoroModelDir).exists()) {
-                val updatedTts: TtsConfig = cfg.tts.copy(
+            var needsSave = false
+            var updatedTts: TtsConfig = cfg.tts
+            if (updatedTts.kokoroModelDir.isBlank() || !File(updatedTts.kokoroModelDir).exists()) {
+                updatedTts = updatedTts.copy(
                     mode = TtsEngineMode.OFFLINE_KOKORO,
                     kokoroModelDir = kokoroDir.absolutePath,
                     executionProvider = "cpu",
                     numThreads = 4u,
                 )
+                needsSave = true
+            }
+            if (matchaDir != null && (updatedTts.matchaModelDir.isBlank() || !File(updatedTts.matchaModelDir).exists())) {
+                updatedTts = updatedTts.copy(matchaModelDir = matchaDir.absolutePath)
+                needsSave = true
+            }
+            if (needsSave) {
                 cfg = cfg.copy(tts = updatedTts)
                 eng.saveSettings(cfg)
             }

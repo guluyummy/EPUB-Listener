@@ -2135,6 +2135,7 @@ data class TtsConfig (
     var `voice`: kotlin.String, 
     var `kokoroModelDir`: kotlin.String, 
     var `kokoroVoice`: kotlin.String, 
+    var `matchaModelDir`: kotlin.String, 
     var `executionProvider`: kotlin.String, 
     var `numThreads`: kotlin.UInt, 
     var `denoiseLevel`: AudioDenoiseLevel
@@ -2158,6 +2159,7 @@ public object FfiConverterTypeTtsConfig: FfiConverterRustBuffer<TtsConfig> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterTypeAudioDenoiseLevel.read(buf),
         )
@@ -2172,6 +2174,7 @@ public object FfiConverterTypeTtsConfig: FfiConverterRustBuffer<TtsConfig> {
             FfiConverterString.allocationSize(value.`voice`) +
             FfiConverterString.allocationSize(value.`kokoroModelDir`) +
             FfiConverterString.allocationSize(value.`kokoroVoice`) +
+            FfiConverterString.allocationSize(value.`matchaModelDir`) +
             FfiConverterString.allocationSize(value.`executionProvider`) +
             FfiConverterUInt.allocationSize(value.`numThreads`) +
             FfiConverterTypeAudioDenoiseLevel.allocationSize(value.`denoiseLevel`)
@@ -2186,6 +2189,7 @@ public object FfiConverterTypeTtsConfig: FfiConverterRustBuffer<TtsConfig> {
             FfiConverterString.write(value.`voice`, buf)
             FfiConverterString.write(value.`kokoroModelDir`, buf)
             FfiConverterString.write(value.`kokoroVoice`, buf)
+            FfiConverterString.write(value.`matchaModelDir`, buf)
             FfiConverterString.write(value.`executionProvider`, buf)
             FfiConverterUInt.write(value.`numThreads`, buf)
             FfiConverterTypeAudioDenoiseLevel.write(value.`denoiseLevel`, buf)
@@ -2550,6 +2554,10 @@ enum class TtsEngineMode {
      * Built-in offline Kokoro-82M v1.1 (CoreML ANE on iOS/macOS, sherpa-onnx INT8 on Android Snapdragon)
      */
     OFFLINE_KOKORO,
+    /**
+     * Built-in offline Matcha-TTS zh-en (sherpa-onnx ONNX on both iOS and Android)
+     */
+    OFFLINE_MATCHA,
     /**
      * Native OS fallback speech (AVSpeechSynthesizer / Android TextToSpeech)
      */
