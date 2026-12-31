@@ -15,6 +15,14 @@ final class EnglishLexiconG2P: @unchecked Sendable {
         "z": "zˈi",
     ]
 
+    private static let forceSpellAcronyms: Set<String> = [
+        "ai", "it", "us", "uk", "eu", "pe", "pb", "ps", "ev", "roe", "roa", "roic",
+        "wacc", "dcf", "ipo", "etf", "gdp", "cpi", "ppi", "ceo", "cfo", "cto", "coo",
+        "api", "sdk", "cpu", "gpu", "npu", "llm", "gpt", "pdf", "epub", "url", "http",
+        "sql", "app", "mba", "cfa", "esg", "gaap", "ebitda", "ebit", "irr", "npv",
+        "vc", "lp", "gp", "ma", "rd", "pr", "hr", "qa", "ui", "ux", "os", "ios",
+    ]
+
     private func loadLexiconIfNeeded() -> [String: String] {
         if let lexicon { return lexicon }
         var map: [String: String] = [:]
@@ -27,9 +35,11 @@ final class EnglishLexiconG2P: @unchecked Sendable {
                     guard let spaceIdx = line.firstIndex(of: " ") else { return }
                     let word = String(line[..<spaceIdx]).lowercased()
                     let rawPhonemes = line[line.index(after: spaceIdx)...]
-                    let compact = rawPhonemes.filter { $0 != " " && $0 != "\r" }
+                    let compact = rawPhonemes
+                        .filter { $0 != " " && $0 != "\r" }
+                        .replacingOccurrences(of: "ɾ", with: "T")
                     if !word.isEmpty && !compact.isEmpty && map[word] == nil {
-                        map[word] = String(compact)
+                        map[word] = compact
                     }
                 }
             }
@@ -38,16 +48,38 @@ final class EnglishLexiconG2P: @unchecked Sendable {
         return map
     }
 
+    /// Normalize fullwidth Latin letters, curly apostrophes, and accented Latin letters
+    /// so every English word in EPUBs is recognized and never silently dropped.
+    private func normalizeLatinText(_ text: String) -> String {
+        var out = ""
+        out.reserveCapacity(text.count)
+        for scalar in text.unicodeScalars {
+            let v = scalar.value
+            if v >= 0xFF21 && v <= 0xFF3A { // Fullwidth A-Z
+                out.unicodeScalars.append(UnicodeScalar(v - 0xFEE0)!)
+            } else if v >= 0xFF41 && v <= 0xFF5A { // Fullwidth a-z
+                out.unicodeScalars.append(UnicodeScalar(v - 0xFEE0)!)
+            } else if v == 0x2019 || v == 0x2018 || v == 0xFF07 { // Curly / fullwidth apostrophe
+                out.append("'")
+            } else if v >= 0x00C0 && v <= 0x024F { // Accented Latin (e.g. café -> cafe)
+                let folded = String(scalar).folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US"))
+                out.append(folded)
+            } else {
+                out.unicodeScalars.append(scalar)
+            }
+        }
+        return out
+    }
+
     /// Replace all English words with exact Kokoro IPA equivalents while preserving Chinese text & punctuation.
-    func phonemizeEnglishWords(in text: String) -> String {
+    func phonemizeEnglishWords(in rawText: String) -> String {
+        let text = normalizeLatinText(rawText)
         guard text.unicodeScalars.contains(where: { ($0.value >= 65 && $0.value <= 90) || ($0.value >= 97 && $0.value <= 122) }) else {
-            return text
+            return rawText
         }
 
         let dict = loadLexiconIfNeeded()
 
-        // Normalize ASCII slash between letters (e.g. "P/E", "EV/EBITDA") to space so it
-        // does not collide with Kokoro's Bopomofo word separator `/`.
         let chars = Array(text)
         var out = ""
         out.reserveCapacity(text.count + 48)
@@ -70,8 +102,11 @@ final class EnglishLexiconG2P: @unchecked Sendable {
                 if i < chars.count && !chars[i].isWhitespace && !isPunctuation(chars[i]) {
                     out.append(" ")
                 }
-            } else if chars[i] == "/" && i > 0 && i + 1 < chars.count && isAsciiLetter(chars[i - 1]) && isAsciiLetter(chars[i + 1]) {
+            } else if (chars[i] == "/" || chars[i] == "-") && i > 0 && i + 1 < chars.count && isAsciiLetter(chars[i - 1]) && isAsciiLetter(chars[i + 1]) {
                 out.append(" ")
+                i += 1
+            } else if chars[i] == "&" && i > 0 && i + 1 < chars.count && isAsciiLetter(chars[i - 1]) && isAsciiLetter(chars[i + 1]) {
+                out.append(" ænd ")
                 i += 1
             } else {
                 out.append(chars[i])
@@ -84,18 +119,23 @@ final class EnglishLexiconG2P: @unchecked Sendable {
     private func phonemizeToken(_ word: String, dict: [String: String]) -> String {
         let lower = word.lowercased()
 
-        // 1. Direct lexicon hit (unless it's a known short all-caps acronym not meant as a word).
+        // 1. All-caps acronym in forceSpellAcronyms (e.g. US, IT, ROE, PE, AI, EBITDA, DCF).
+        let isAllCaps = word.count >= 2 && word.count <= 8 && word.allSatisfy { $0.isASCII && $0.isUppercase }
+        if isAllCaps && Self.forceSpellAcronyms.contains(lower) {
+            return spellAcronym(lower)
+        }
+
+        // 2. Direct lexicon hit.
         if let hit = dict[lower] {
             return hit
         }
 
-        // 2. All-caps acronym (e.g. EBITDA, ROIC, WACC, CAGR, DCF, IPO, API, AI, CPU, GPU, PE).
-        let isAllCaps = word.count >= 2 && word.count <= 8 && word.allSatisfy { $0.isASCII && $0.isUppercase }
+        // 3. Any other short all-caps acronym (e.g. CAGR, FCF, NYSE, FOMC).
         if isAllCaps {
             return spellAcronym(lower)
         }
 
-        // 3. Split camelCase / PascalCase compounds (e.g. ChatGPT -> Chat + GPT, MacBook -> Mac + Book, iPhone -> i + Phone).
+        // 4. Split camelCase / PascalCase compounds (e.g. ChatGPT, MacBook, iPhone, OpenAI).
         let parts = splitCamelCase(word)
         if parts.count > 1 {
             return parts.map { lookupSingle($0, dict: dict) }.joined(separator: " ")

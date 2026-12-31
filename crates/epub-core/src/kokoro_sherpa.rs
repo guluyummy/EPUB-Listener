@@ -2,6 +2,7 @@
 //! Kokoro-82M multi-lang v1.1 INT8 on Android Snapdragon ARM64 (CPU / XNNPACK / NNAPI)
 //! and desktop platforms without requiring link-time C++ toolchain dependencies.
 
+use std::collections::HashSet;
 use std::ffi::{c_char, c_float, c_int, c_void, CString};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
@@ -272,6 +273,7 @@ fn load_sherpa_api() -> Result<&'static SherpaApi, CoreError> {
 struct CachedEngine {
     key: String,
     ptr: *mut c_void,
+    en_lexicon: HashSet<String>,
 }
 
 unsafe impl Send for CachedEngine {}
@@ -318,20 +320,24 @@ pub fn synthesize_kokoro_sherpa(
             unsafe { (api.destroy)(old.ptr) };
         }
         let ptr = create_kokoro_instance(api, Path::new(model_dir), threads, normalized_provider)?;
+        let en_lexicon = load_ascii_lexicon(&Path::new(model_dir).join("lexicon-us-en.txt"));
         *guard = Some(CachedEngine {
             key: cache_key,
             ptr,
+            en_lexicon,
         });
     }
 
-    let tts_ptr = guard.as_ref().unwrap().ptr;
+    let cached = guard.as_ref().unwrap();
+    let tts_ptr = cached.ptr;
+    let en_fixed = preprocess_english_for_sherpa(text, &cached.en_lexicon);
     // Guard against kokoro-multi-lang-v1_1 occasionally reading Chinese period `。` as "dot".
-    let cleaned_text = text
+    let cleaned_text = en_fixed
         .trim()
         .trim_end_matches('。')
         .replace('。', "，");
     let final_text = if cleaned_text.is_empty() {
-        text.trim()
+        en_fixed.trim()
     } else {
         cleaned_text.as_str()
     };
@@ -549,14 +555,18 @@ pub fn synthesize_matcha_sherpa(
             unsafe { (api.destroy)(old.ptr) };
         }
         let ptr = create_matcha_instance(api, Path::new(model_dir), threads, normalized_provider)?;
+        let en_lexicon = load_ascii_lexicon(&Path::new(model_dir).join("lexicon.txt"));
         *guard = Some(CachedEngine {
             key: cache_key,
             ptr,
+            en_lexicon,
         });
     }
 
-    let tts_ptr = guard.as_ref().unwrap().ptr;
-    let c_text = CString::new(text.trim()).map_err(|_| CoreError::Tts {
+    let cached = guard.as_ref().unwrap();
+    let tts_ptr = cached.ptr;
+    let en_fixed = preprocess_english_for_sherpa(text, &cached.en_lexicon);
+    let c_text = CString::new(en_fixed.trim()).map_err(|_| CoreError::Tts {
         detail: "朗读文本包含非法 NUL 字节".to_string(),
     })?;
     let clamped_speed = speed.clamp(0.5, 2.5);
@@ -720,4 +730,260 @@ fn create_matcha_instance(
         });
     }
     Ok(ptr)
+}
+
+// ============================================================================
+// English OOV preprocessor for sherpa-onnx v2.0+ (Matcha & Kokoro)
+// Since sherpa-onnx v2.0 removed espeak-ng, any English word missing from
+// lexicon.txt / lexicon-us-en.txt (e.g. EBITDA, DCF, ChatGPT, iPhone, Buffett,
+// Microsoft, fullwidth ＡＩ) would otherwise be silently dropped.
+// ============================================================================
+
+const FORCE_SPELL_ACRONYMS: &[&str] = &[
+    "ai", "it", "us", "uk", "eu", "pe", "pb", "ps", "ev", "roe", "roa", "roic",
+    "wacc", "dcf", "ipo", "etf", "gdp", "cpi", "ppi", "ceo", "cfo", "cto", "coo",
+    "api", "sdk", "cpu", "gpu", "npu", "llm", "gpt", "pdf", "epub", "url", "http",
+    "sql", "app", "mba", "cfa", "esg", "gaap", "ebitda", "ebit", "irr", "npv",
+    "vc", "lp", "gp", "ma", "rd", "pr", "hr", "qa", "ui", "ux", "os", "ios",
+];
+
+fn load_ascii_lexicon(path: &Path) -> HashSet<String> {
+    let mut set = HashSet::with_capacity(180_000);
+    if let Ok(content) = std::fs::read_to_string(path) {
+        for line in content.lines() {
+            if let Some((word, _)) = line.split_once(' ') {
+                if !word.is_empty() && word.is_ascii() {
+                    set.insert(word.to_ascii_lowercase());
+                }
+            }
+        }
+    }
+    set
+}
+
+fn spell_letters(lower: &str) -> String {
+    lower
+        .chars()
+        .filter(|c| c.is_ascii_alphabetic())
+        .map(|c| c.to_string())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn split_camel_case(word: &str) -> Vec<String> {
+    let chars: Vec<char> = word.chars().collect();
+    if chars.len() < 2 {
+        return vec![word.to_string()];
+    }
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    cur.push(chars[0]);
+    for i in 1..chars.len() {
+        let prev = chars[i - 1];
+        let ch = chars[i];
+        let next_is_lower = i + 1 < chars.len() && chars[i + 1].is_ascii_lowercase();
+        let split_here = (prev.is_ascii_lowercase() && ch.is_ascii_uppercase())
+            || (prev.is_ascii_uppercase() && ch.is_ascii_uppercase() && next_is_lower);
+        if split_here {
+            parts.push(cur);
+            cur = ch.to_string();
+        } else {
+            cur.push(ch);
+        }
+    }
+    if !cur.is_empty() {
+        parts.push(cur);
+    }
+    parts
+}
+
+fn resolve_single_en(word: &str, lexicon: &HashSet<String>) -> String {
+    let lower = word.to_ascii_lowercase();
+    let is_all_caps =
+        word.len() >= 2 && word.len() <= 8 && word.chars().all(|c| c.is_ascii_uppercase());
+
+    if is_all_caps && FORCE_SPELL_ACRONYMS.contains(&lower.as_str()) {
+        return spell_letters(&lower);
+    }
+    if lexicon.contains(&lower) {
+        return lower;
+    }
+    if is_all_caps {
+        return spell_letters(&lower);
+    }
+    if lower.len() == 1 {
+        return lower;
+    }
+
+    // Try stripping possessive / common inflections
+    if let Some(stem) = lower.strip_suffix("'s") {
+        if lexicon.contains(stem) {
+            return format!("{stem} s");
+        }
+    }
+    for suffix in ["ies", "es", "s", "ed", "ing", "ly"] {
+        if lower.len() > suffix.len() + 2 {
+            if let Some(stem) = lower.strip_suffix(suffix) {
+                if lexicon.contains(stem) {
+                    return stem.to_string();
+                }
+                let with_e = format!("{stem}e");
+                if lexicon.contains(&with_e) {
+                    return with_e;
+                }
+            }
+        }
+    }
+
+    // Try splitting compound words into two known lexicon words (e.g. microsoft -> micro soft, openai -> open a i)
+    if lower.len() >= 5 && lower.chars().all(|c| c.is_ascii_alphabetic()) {
+        for cut in (3..=(lower.len() - 2)).rev() {
+            let left = &lower[..cut];
+            let right = &lower[cut..];
+            if lexicon.contains(left) {
+                if lexicon.contains(right) {
+                    return format!("{left} {right}");
+                }
+                if right.len() <= 3 {
+                    return format!("{left} {}", spell_letters(right));
+                }
+            }
+        }
+        // Doubled trailing letter (e.g. buffett -> buffet)
+        let bytes = lower.as_bytes();
+        if bytes.len() >= 5 && bytes[bytes.len() - 1] == bytes[bytes.len() - 2] {
+            let trimmed = &lower[..lower.len() - 1];
+            if lexicon.contains(trimmed) {
+                return trimmed.to_string();
+            }
+        }
+    }
+
+    // Guaranteed non-skipping fallback: spell letters so every English token is spoken.
+    spell_letters(&lower)
+}
+
+fn resolve_en_token(word: &str, lexicon: &HashSet<String>) -> String {
+    let lower = word.to_ascii_lowercase();
+    let is_all_caps =
+        word.len() >= 2 && word.len() <= 8 && word.chars().all(|c| c.is_ascii_uppercase());
+    if is_all_caps && FORCE_SPELL_ACRONYMS.contains(&lower.as_str()) {
+        return spell_letters(&lower);
+    }
+    if lexicon.contains(&lower) {
+        return lower;
+    }
+    if is_all_caps {
+        return spell_letters(&lower);
+    }
+    let parts = split_camel_case(word);
+    if parts.len() > 1 {
+        return parts
+            .iter()
+            .map(|p| resolve_single_en(p, lexicon))
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    resolve_single_en(word, lexicon)
+}
+
+pub fn preprocess_english_for_sherpa(raw: &str, lexicon: &HashSet<String>) -> String {
+    if lexicon.is_empty() {
+        return raw.to_string();
+    }
+    // 1. Normalize fullwidth Latin and curly apostrophes.
+    let mut norm = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        let v = ch as u32;
+        if (0xFF21..=0xFF3A).contains(&v) || (0xFF41..=0xFF5A).contains(&v) {
+            if let Some(ascii) = char::from_u32(v - 0xFEE0) {
+                norm.push(ascii);
+                continue;
+            }
+        }
+        if ch == '\u{2019}' || ch == '\u{2018}' || ch == '\u{FF07}' {
+            norm.push('\'');
+            continue;
+        }
+        norm.push(ch);
+    }
+
+    if !norm.chars().any(|c| c.is_ascii_alphabetic()) {
+        return raw.to_string();
+    }
+
+    let chars: Vec<char> = norm.chars().collect();
+    let mut out = String::with_capacity(norm.len() + 32);
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i].is_ascii_alphabetic() {
+            let start = i;
+            i += 1;
+            while i < chars.len()
+                && (chars[i].is_ascii_alphabetic()
+                    || (chars[i] == '\''
+                        && i + 1 < chars.len()
+                        && chars[i + 1].is_ascii_alphabetic()))
+            {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().collect();
+            let resolved = resolve_en_token(&word, lexicon);
+            if let Some(prev) = out.chars().last() {
+                if !prev.is_whitespace() && !prev.is_ascii_punctuation() {
+                    out.push(' ');
+                }
+            }
+            out.push_str(&resolved);
+            if i < chars.len() && !chars[i].is_whitespace() && !chars[i].is_ascii_punctuation() {
+                out.push(' ');
+            }
+        } else if (chars[i] == '/' || chars[i] == '-')
+            && i > 0
+            && i + 1 < chars.len()
+            && chars[i - 1].is_ascii_alphabetic()
+            && chars[i + 1].is_ascii_alphabetic()
+        {
+            out.push(' ');
+            i += 1;
+        } else if chars[i] == '&'
+            && i > 0
+            && i + 1 < chars.len()
+            && chars[i - 1].is_ascii_alphabetic()
+            && chars[i + 1].is_ascii_alphabetic()
+        {
+            out.push_str(" and ");
+            i += 1;
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn english_sherpa_preprocessor_handles_acronyms_fullwidth_and_compounds() {
+        let mut lex = HashSet::new();
+        for w in [
+            "a", "b", "c", "d", "e", "f", "g", "i", "p", "r", "s", "t", "chat", "phone",
+            "micro", "soft", "open", "buffet", "market", "don't", "and",
+        ] {
+            lex.insert(w.to_string());
+        }
+        let s = "我们看ＡＩ、EBITDA、P/E、S&P、ChatGPT、Microsoft、Buffett 和 don’t。";
+        let out = preprocess_english_for_sherpa(s, &lex);
+        assert!(out.contains("a i"), "out={out}");
+        assert!(out.contains("e b i t d a"), "out={out}");
+        assert!(out.contains("p e"), "out={out}");
+        assert!(out.contains("s and p"), "out={out}");
+        assert!(out.contains("chat g p t"), "out={out}");
+        assert!(out.contains("micro soft"), "out={out}");
+        assert!(out.contains("buffet"), "out={out}");
+        assert!(out.contains("don't"), "out={out}");
+    }
 }
