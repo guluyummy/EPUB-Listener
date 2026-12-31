@@ -9,6 +9,7 @@ import Foundation
 actor KokoroCoreMLService {
     private var manager: KokoroAneManager?
     private var initializedVoice: String?
+    private let englishG2P = EnglishLexiconG2P()
 
     var isBundledModelAvailable: Bool {
         bundledModelsRoot() != nil
@@ -60,6 +61,7 @@ actor KokoroCoreMLService {
             )
         }
         let targetVoice = voice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "zf_001" : voice
-        return try await mgr.synthesize(text: text, voice: targetVoice, speed: max(0.5, min(2.0, speed)))
+        let bilingualInput = englishG2P.phonemizeEnglishWords(in: text)
+        return try await mgr.synthesize(text: bilingualInput, voice: targetVoice, speed: max(0.5, min(2.0, speed)))
     }
 }

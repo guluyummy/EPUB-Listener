@@ -292,7 +292,17 @@ pub fn synthesize_kokoro_sherpa(
     }
 
     let tts_ptr = guard.as_ref().unwrap().ptr;
-    let c_text = CString::new(text).map_err(|_| CoreError::Tts {
+    // Guard against kokoro-multi-lang-v1_1 occasionally reading Chinese period `。` as "dot".
+    let cleaned_text = text
+        .trim()
+        .trim_end_matches('。')
+        .replace('。', "，");
+    let final_text = if cleaned_text.is_empty() {
+        text.trim()
+    } else {
+        cleaned_text.as_str()
+    };
+    let c_text = CString::new(final_text).map_err(|_| CoreError::Tts {
         detail: "朗读文本包含非法 NUL 字节".to_string(),
     })?;
     let sid = voice_name_to_sid(voice);
