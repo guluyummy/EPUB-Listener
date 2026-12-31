@@ -18,9 +18,9 @@ extension Image {
     }
 }
 
-/// Adaptive classic Apple dual-theme tokens:
-/// - Light (White & Apple Blue): bg #F2F2F7, card #FFFFFF, accent #007AFF, text #1C1C1E
-/// - Dark  (Classic Apple Grey): bg #131314, card #1E1F20, accent #0A84FF, text #E5E5EA
+/// Adaptive Apple Books minimal monochrome dual-theme tokens:
+/// - Light: bg #F2F2F7, card #FFFFFF, accent #1C1C1E (ink black), switch #34C759
+/// - Dark:  bg #131314, card #1E1F20, accent #F5F5F7 (warm white), switch #30D158
 enum LGToken {
     private static func dynamicColor(light: (CGFloat, CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat, CGFloat)) -> Color {
         #if os(iOS)
@@ -56,28 +56,30 @@ enum LGToken {
         dark:  (44/255,  44/255,  46/255,  1.0)
     )
 
-    // MARK: - Accent & Semantic
-    /// Apple system blue (#007AFF light / #0A84FF dark)
+    // MARK: - Accent & Semantic (Apple Books Monochrome)
+    /// Ink black (#1C1C1E) in light mode, warm white (#F5F5F7) in dark mode
     static let accent = dynamicColor(
-        light: (0/255,  122/255, 255/255, 1.0),
-        dark:  (10/255, 132/255, 255/255, 1.0)
+        light: (28/255,  28/255,  30/255,  1.0),
+        dark:  (245/255, 245/255, 247/255, 1.0)
     )
 
     static let accentSoft = dynamicColor(
-        light: (0/255,  122/255, 255/255, 0.10),
-        dark:  (10/255, 132/255, 255/255, 0.16)
+        light: (28/255,  28/255,  30/255,  0.08),
+        dark:  (245/255, 245/255, 247/255, 0.11)
     )
 
     static let accentHighlight = dynamicColor(
-        light: (0/255,  122/255, 255/255, 0.14),
-        dark:  (10/255, 132/255, 255/255, 0.20)
+        light: (28/255,  28/255,  30/255,  0.07),
+        dark:  (245/255, 245/255, 247/255, 0.11)
     )
 
+    /// Foreground on accent-filled prominent buttons (#FFFFFF light / #131314 dark)
     static let onAccent = dynamicColor(
-        light: (1.0, 1.0, 1.0, 1.0),
-        dark:  (1.0, 1.0, 1.0, 1.0)
+        light: (1.0,    1.0,    1.0,    1.0),
+        dark:  (19/255, 19/255, 20/255, 1.0)
     )
 
+    /// Native Apple soft green for toggles & ready indicator
     static let statusReady = dynamicColor(
         light: (52/255, 199/255, 89/255,  1.0),
         dark:  (48/255, 209/255, 88/255,  1.0)
@@ -93,20 +95,20 @@ enum LGToken {
         dark:  (255/255, 69/255,  58/255,  1.0)
     )
 
-    // MARK: - Ink (#1C1C1E light / #E5E5EA dark)
+    // MARK: - Ink (#1C1C1E light / #F5F5F7 dark)
     static let inkPrimary = dynamicColor(
         light: (28/255,  28/255,  30/255,  1.0),
-        dark:  (229/255, 229/255, 234/255, 1.0)
+        dark:  (245/255, 245/255, 247/255, 1.0)
     )
 
     static let inkSecondary = dynamicColor(
-        light: (28/255,  28/255,  30/255,  0.62),
+        light: (28/255,  28/255,  30/255,  0.60),
         dark:  (152/255, 152/255, 157/255, 1.0)
     )
 
     static let inkTertiary = dynamicColor(
         light: (28/255,  28/255,  30/255,  0.42),
-        dark:  (114/255, 114/255, 120/255, 1.0)
+        dark:  (110/255, 110/255, 115/255, 1.0)
     )
 
     // MARK: - Borders & Dividers
