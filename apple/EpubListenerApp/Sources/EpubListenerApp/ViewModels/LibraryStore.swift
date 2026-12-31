@@ -118,6 +118,40 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    /// Import a file that was already synchronously copied into our local tmp sandbox
+    /// (e.g. by `UIDocumentPickerViewController(asCopy: true)`).
+    func importStagedBook(at stagedURL: URL) {
+        guard let engine else {
+            errorMessage = "核心引擎未初始化，无法导入"
+            return
+        }
+        errorMessage = nil
+        statusBanner = "正在导入《\(stagedURL.deletingPathExtension().lastPathComponent)》…"
+        let stageDir = stagedURL.deletingLastPathComponent()
+
+        Task.detached(priority: .userInitiated) {
+            defer { try? FileManager.default.removeItem(at: stageDir) }
+            do {
+                let book = try engine.importBook(sourcePath: stagedURL.path)
+                let updated = engine.listBooks()
+                await MainActor.run {
+                    self.books = updated
+                    self.selectedBookId = book.id
+                    self.statusBanner = "已导入《\(book.title)》（\(book.chapters.count) 章）"
+                    if book.hasCover {
+                        self.loadCoverAsync(bookId: book.id)
+                    }
+                    Task { await self.openBook(book) }
+                }
+            } catch {
+                await MainActor.run {
+                    self.statusBanner = nil
+                    self.errorMessage = "导入失败: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
     func importBook(from url: URL) {
         guard let engine else { return }
         errorMessage = nil

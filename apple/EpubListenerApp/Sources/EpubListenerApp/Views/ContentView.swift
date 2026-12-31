@@ -109,9 +109,14 @@ struct ContentView: View {
         #if os(iOS)
         .sheet(isPresented: $showImporter) {
             DocumentPicker(
-                onPick: { url in
+                onPickStaged: { result in
                     showImporter = false
-                    store.importBook(from: url)
+                    switch result {
+                    case .success(let stagedURL):
+                        store.importStagedBook(at: stagedURL)
+                    case .failure(let error):
+                        store.errorMessage = "读取文件失败: \(error.localizedDescription)"
+                    }
                 },
                 onCancel: {
                     showImporter = false

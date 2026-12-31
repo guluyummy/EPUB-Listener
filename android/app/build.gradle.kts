@@ -22,7 +22,12 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = signingConfigs.getByName("debug")
         }
     }
@@ -34,11 +39,6 @@ android {
 
     buildFeatures {
         compose = true
-    }
-
-    // Keep ONNX / voices.bin uncompressed in APK for fast extraction & mmap.
-    androidResources {
-        noCompress += listOf("onnx", "bin", "fst", "txt", "utf8")
     }
 
     packaging {
