@@ -411,9 +411,6 @@ enum VoiceLabel {
         case "zm_011": return "中文男声 11"
         case "af_maple": return "英文女声 Maple"
         case "af_sol": return "英文女声 Sol"
-        case "news-female": return "播音女声"
-        case "news-female-2": return "新闻女声"
-        case "leijun-1": return "沉稳男声"
         default: return id
         }
     }

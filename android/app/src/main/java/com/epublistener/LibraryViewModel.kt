@@ -37,7 +37,6 @@ data class UiState(
     val isSynthesizing: Boolean = false,
     val settings: AppSettings? = null,
     val curatedVoices: List<String> = emptyList(),
-    val zipvoiceVoices: List<String> = emptyList(),
     val statusBanner: String? = null,
     val errorMessage: String? = null,
 )
@@ -74,7 +73,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private suspend fun initializeApp() = withContext(Dispatchers.IO) {
         try {
             val ctx = getApplication<Application>()
-            val installed = BundledModelInstaller.installAllIfNeeded(ctx) { done, total ->
+            val kokoroDir = BundledModelInstaller.installIfNeeded(ctx) { done, total ->
                 _state.update { it.copy(bootMessage = "首次启动准备语音资源 ($done/$total)…") }
             }
 
@@ -82,26 +81,16 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             val eng = EpubCoreEngine(dataDir.absolutePath)
             engine = eng
 
-            // Ensure bundled Kokoro INT8 & ZipVoice 123M INT8 directories are wired into Rust settings.
+            // Ensure bundled Kokoro INT8 directory is wired into Rust settings.
             var cfg = eng.getSettings()
-            var needsSave = false
-            var ttsCfg: TtsConfig = cfg.tts
-            if (ttsCfg.kokoroModelDir.isBlank() || !File(ttsCfg.kokoroModelDir).exists()) {
-                ttsCfg = ttsCfg.copy(
-                    kokoroModelDir = installed.kokoroDir.absolutePath,
+            if (cfg.tts.kokoroModelDir.isBlank() || !File(cfg.tts.kokoroModelDir).exists()) {
+                val updatedTts: TtsConfig = cfg.tts.copy(
+                    mode = TtsEngineMode.OFFLINE_KOKORO,
+                    kokoroModelDir = kokoroDir.absolutePath,
                     executionProvider = "cpu",
                     numThreads = 4u,
                 )
-                needsSave = true
-            }
-            if (ttsCfg.zipvoiceModelDir.isBlank() || !File(ttsCfg.zipvoiceModelDir).exists()) {
-                ttsCfg = ttsCfg.copy(
-                    zipvoiceModelDir = installed.zipvoiceDir.absolutePath,
-                )
-                needsSave = true
-            }
-            if (needsSave) {
-                cfg = cfg.copy(tts = ttsCfg)
+                cfg = cfg.copy(tts = updatedTts)
                 eng.saveSettings(cfg)
             }
 
@@ -128,7 +117,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     sentenceIndex = sIdx,
                     settings = cfg,
                     curatedVoices = eng.curatedKokoroVoices(),
-                    zipvoiceVoices = eng.curatedZipvoiceVoices(),
                 )
             }
         } catch (e: Exception) {

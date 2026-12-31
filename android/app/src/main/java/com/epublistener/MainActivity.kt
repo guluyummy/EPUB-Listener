@@ -81,9 +81,6 @@ private fun voiceDisplayName(id: String): String = when (id) {
     "zm_011" -> "中文男声 11"
     "af_maple" -> "英文女声 Maple"
     "af_sol" -> "英文女声 Sol"
-    "news-female" -> "播音女声"
-    "news-female-2" -> "新闻女声"
-    "leijun-1" -> "沉稳男声"
     else -> id
 }
 
@@ -595,7 +592,6 @@ private fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewMode
     val cfg = state.settings ?: return
     val engines = listOf(
         EngineChoice(TtsEngineMode.OFFLINE_KOKORO, "Kokoro", "离线朗读", Icons.Rounded.GraphicEq),
-        EngineChoice(TtsEngineMode.OFFLINE_ZIP_VOICE, "ZipVoice", "离线克隆", Icons.Rounded.AutoAwesome),
         EngineChoice(TtsEngineMode.SYSTEM, "系统语音", "无需下载", Icons.Rounded.RecordVoiceOver),
         EngineChoice(TtsEngineMode.ONLINE_API, "在线语音", "联网合成", Icons.Rounded.Cloud),
     )
@@ -671,12 +667,8 @@ private fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewMode
             }
         }
 
-        // 音色分组（Kokoro / ZipVoice 模式，右上角内嵌试听）
-        val activeVoices = when (cfg.tts.mode) {
-            TtsEngineMode.OFFLINE_KOKORO -> state.curatedVoices
-            TtsEngineMode.OFFLINE_ZIP_VOICE -> state.zipvoiceVoices
-            else -> emptyList()
-        }
+        // 音色分组（Kokoro 模式，右上角内嵌试听）
+        val activeVoices = if (cfg.tts.mode == TtsEngineMode.OFFLINE_KOKORO) state.curatedVoices else emptyList()
         if (activeVoices.isNotEmpty()) {
             item {
                 SettingsGroup(
@@ -687,21 +679,13 @@ private fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewMode
                     },
                 ) {
                     activeVoices.forEachIndexed { idx, voice ->
-                        val selected = if (cfg.tts.mode == TtsEngineMode.OFFLINE_ZIP_VOICE) {
-                            cfg.tts.zipvoiceVoice == voice
-                        } else {
-                            cfg.tts.kokoroVoice == voice
-                        }
+                        val selected = cfg.tts.kokoroVoice == voice
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
                                     vm.updateSettings {
-                                        if (cfg.tts.mode == TtsEngineMode.OFFLINE_ZIP_VOICE) {
-                                            it.copy(tts = it.tts.copy(zipvoiceVoice = voice))
-                                        } else {
-                                            it.copy(tts = it.tts.copy(kokoroVoice = voice))
-                                        }
+                                        it.copy(tts = it.tts.copy(kokoroVoice = voice))
                                     }
                                 }
                                 .padding(horizontal = 14.dp, vertical = 10.dp),

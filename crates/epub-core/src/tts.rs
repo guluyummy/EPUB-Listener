@@ -4,10 +4,7 @@ use std::time::Duration;
 
 use crate::audio_dsp::inspect_wav;
 use crate::error::CoreError;
-use crate::kokoro_sherpa::{
-    missing_kokoro_files, missing_zipvoice_files, synthesize_kokoro_sherpa,
-    synthesize_zipvoice_sherpa,
-};
+use crate::kokoro_sherpa::{missing_kokoro_files, synthesize_kokoro_sherpa};
 use crate::models::{SynthesizedAudio, TtsApiProvider, TtsConfig, TtsEngineMode};
 
 static HTTP_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
@@ -24,10 +21,6 @@ fn http_agent() -> &'static ureq::Agent {
 
 pub fn check_kokoro_files(dir: &str) -> Vec<String> {
     missing_kokoro_files(dir)
-}
-
-pub fn check_zipvoice_files(dir: &str) -> Vec<String> {
-    missing_zipvoice_files(dir)
 }
 
 pub fn synthesize(
@@ -52,15 +45,6 @@ pub fn synthesize(
             &config.kokoro_model_dir,
             trimmed,
             &config.kokoro_voice,
-            speed,
-            config.num_threads,
-            &config.execution_provider,
-            config.denoise_level,
-        ),
-        TtsEngineMode::OfflineZipVoice => synthesize_zipvoice_sherpa(
-            &config.zipvoice_model_dir,
-            trimmed,
-            &config.zipvoice_voice,
             speed,
             config.num_threads,
             &config.execution_provider,

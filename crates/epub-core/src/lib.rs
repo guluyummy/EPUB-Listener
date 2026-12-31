@@ -143,17 +143,6 @@ impl EpubCoreEngine {
             .collect()
     }
 
-    pub fn check_zipvoice_model_dir(&self, dir: String) -> Vec<String> {
-        tts::check_zipvoice_files(&dir)
-    }
-
-    pub fn curated_zipvoice_voices(&self) -> Vec<String> {
-        kokoro_sherpa::ZIPVOICE_CURATED_VOICES
-            .iter()
-            .map(|s| (*s).to_string())
-            .collect()
-    }
-
     pub fn synthesize_sentence(
         &self,
         text: String,

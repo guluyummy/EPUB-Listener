@@ -746,10 +746,6 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
-
-
-
-
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -771,11 +767,7 @@ fun uniffi_epub_core_checksum_func_split_sentences_preview(
 ): Short
 fun uniffi_epub_core_checksum_method_epubcoreengine_check_kokoro_model_dir(
 ): Short
-fun uniffi_epub_core_checksum_method_epubcoreengine_check_zipvoice_model_dir(
-): Short
 fun uniffi_epub_core_checksum_method_epubcoreengine_curated_kokoro_voices(
-): Short
-fun uniffi_epub_core_checksum_method_epubcoreengine_curated_zipvoice_voices(
 ): Short
 fun uniffi_epub_core_checksum_method_epubcoreengine_get_book_cover(
 ): Short
@@ -858,11 +850,7 @@ fun uniffi_epub_core_fn_constructor_epubcoreengine_new(`dataDir`: RustBuffer.ByV
 ): Pointer
 fun uniffi_epub_core_fn_method_epubcoreengine_check_kokoro_model_dir(`ptr`: Pointer,`dir`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-fun uniffi_epub_core_fn_method_epubcoreengine_check_zipvoice_model_dir(`ptr`: Pointer,`dir`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
 fun uniffi_epub_core_fn_method_epubcoreengine_curated_kokoro_voices(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-fun uniffi_epub_core_fn_method_epubcoreengine_curated_zipvoice_voices(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_epub_core_fn_method_epubcoreengine_get_book_cover(`ptr`: Pointer,`bookId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1025,13 +1013,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_epub_core_checksum_method_epubcoreengine_check_kokoro_model_dir() != 15960.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_epub_core_checksum_method_epubcoreengine_check_zipvoice_model_dir() != 45202.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if (lib.uniffi_epub_core_checksum_method_epubcoreengine_curated_kokoro_voices() != 20576.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_epub_core_checksum_method_epubcoreengine_curated_zipvoice_voices() != 44630.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_epub_core_checksum_method_epubcoreengine_get_book_cover() != 35010.toShort()) {
@@ -1510,11 +1492,7 @@ public interface EpubCoreEngineInterface {
     
     fun `checkKokoroModelDir`(`dir`: kotlin.String): List<kotlin.String>
     
-    fun `checkZipvoiceModelDir`(`dir`: kotlin.String): List<kotlin.String>
-    
     fun `curatedKokoroVoices`(): List<kotlin.String>
-    
-    fun `curatedZipvoiceVoices`(): List<kotlin.String>
     
     fun `getBookCover`(`bookId`: kotlin.String): kotlin.ByteArray?
     
@@ -1649,35 +1627,11 @@ open class EpubCoreEngine: Disposable, AutoCloseable, EpubCoreEngineInterface
     }
     
 
-    override fun `checkZipvoiceModelDir`(`dir`: kotlin.String): List<kotlin.String> {
-            return FfiConverterSequenceString.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_epub_core_fn_method_epubcoreengine_check_zipvoice_model_dir(
-        it, FfiConverterString.lower(`dir`),_status)
-}
-    }
-    )
-    }
-    
-
     override fun `curatedKokoroVoices`(): List<kotlin.String> {
             return FfiConverterSequenceString.lift(
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_epub_core_fn_method_epubcoreengine_curated_kokoro_voices(
-        it, _status)
-}
-    }
-    )
-    }
-    
-
-    override fun `curatedZipvoiceVoices`(): List<kotlin.String> {
-            return FfiConverterSequenceString.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_epub_core_fn_method_epubcoreengine_curated_zipvoice_voices(
         it, _status)
 }
     }
@@ -2177,8 +2131,6 @@ data class TtsConfig (
     var `voice`: kotlin.String, 
     var `kokoroModelDir`: kotlin.String, 
     var `kokoroVoice`: kotlin.String, 
-    var `zipvoiceModelDir`: kotlin.String, 
-    var `zipvoiceVoice`: kotlin.String, 
     var `executionProvider`: kotlin.String, 
     var `numThreads`: kotlin.UInt, 
     var `denoiseLevel`: AudioDenoiseLevel
@@ -2202,8 +2154,6 @@ public object FfiConverterTypeTtsConfig: FfiConverterRustBuffer<TtsConfig> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterTypeAudioDenoiseLevel.read(buf),
         )
@@ -2218,8 +2168,6 @@ public object FfiConverterTypeTtsConfig: FfiConverterRustBuffer<TtsConfig> {
             FfiConverterString.allocationSize(value.`voice`) +
             FfiConverterString.allocationSize(value.`kokoroModelDir`) +
             FfiConverterString.allocationSize(value.`kokoroVoice`) +
-            FfiConverterString.allocationSize(value.`zipvoiceModelDir`) +
-            FfiConverterString.allocationSize(value.`zipvoiceVoice`) +
             FfiConverterString.allocationSize(value.`executionProvider`) +
             FfiConverterUInt.allocationSize(value.`numThreads`) +
             FfiConverterTypeAudioDenoiseLevel.allocationSize(value.`denoiseLevel`)
@@ -2234,8 +2182,6 @@ public object FfiConverterTypeTtsConfig: FfiConverterRustBuffer<TtsConfig> {
             FfiConverterString.write(value.`voice`, buf)
             FfiConverterString.write(value.`kokoroModelDir`, buf)
             FfiConverterString.write(value.`kokoroVoice`, buf)
-            FfiConverterString.write(value.`zipvoiceModelDir`, buf)
-            FfiConverterString.write(value.`zipvoiceVoice`, buf)
             FfiConverterString.write(value.`executionProvider`, buf)
             FfiConverterUInt.write(value.`numThreads`, buf)
             FfiConverterTypeAudioDenoiseLevel.write(value.`denoiseLevel`, buf)
@@ -2569,10 +2515,6 @@ enum class TtsEngineMode {
      * Built-in offline Kokoro-82M v1.1 (CoreML ANE on iOS/macOS, sherpa-onnx INT8 on Android Snapdragon)
      */
     OFFLINE_KOKORO,
-    /**
-     * Built-in offline ZipVoice-123M Distill INT8 (sherpa-onnx zero-shot flow-matching TTS)
-     */
-    OFFLINE_ZIP_VOICE,
     /**
      * Native OS fallback speech (AVSpeechSynthesizer / Android TextToSpeech)
      */

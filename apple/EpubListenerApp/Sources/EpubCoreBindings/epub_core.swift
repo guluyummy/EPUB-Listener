@@ -554,11 +554,7 @@ public protocol EpubCoreEngineProtocol: AnyObject, Sendable {
     
     func checkKokoroModelDir(dir: String)  -> [String]
     
-    func checkZipvoiceModelDir(dir: String)  -> [String]
-    
     func curatedKokoroVoices()  -> [String]
-    
-    func curatedZipvoiceVoices()  -> [String]
     
     func getBookCover(bookId: String) throws  -> Data?
     
@@ -658,24 +654,9 @@ open func checkKokoroModelDir(dir: String) -> [String]  {
 })
 }
     
-open func checkZipvoiceModelDir(dir: String) -> [String]  {
-    return try!  FfiConverterSequenceString.lift(try! rustCall() {
-    uniffi_epub_core_fn_method_epubcoreengine_check_zipvoice_model_dir(self.uniffiClonePointer(),
-        FfiConverterString.lower(dir),$0
-    )
-})
-}
-    
 open func curatedKokoroVoices() -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
     uniffi_epub_core_fn_method_epubcoreengine_curated_kokoro_voices(self.uniffiClonePointer(),$0
-    )
-})
-}
-    
-open func curatedZipvoiceVoices() -> [String]  {
-    return try!  FfiConverterSequenceString.lift(try! rustCall() {
-    uniffi_epub_core_fn_method_epubcoreengine_curated_zipvoice_voices(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -1483,15 +1464,13 @@ public struct TtsConfig {
     public var voice: String
     public var kokoroModelDir: String
     public var kokoroVoice: String
-    public var zipvoiceModelDir: String
-    public var zipvoiceVoice: String
     public var executionProvider: String
     public var numThreads: UInt32
     public var denoiseLevel: AudioDenoiseLevel
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(mode: TtsEngineMode, provider: TtsApiProvider, baseUrl: String, apiKey: String, model: String, voice: String, kokoroModelDir: String, kokoroVoice: String, zipvoiceModelDir: String, zipvoiceVoice: String, executionProvider: String, numThreads: UInt32, denoiseLevel: AudioDenoiseLevel) {
+    public init(mode: TtsEngineMode, provider: TtsApiProvider, baseUrl: String, apiKey: String, model: String, voice: String, kokoroModelDir: String, kokoroVoice: String, executionProvider: String, numThreads: UInt32, denoiseLevel: AudioDenoiseLevel) {
         self.mode = mode
         self.provider = provider
         self.baseUrl = baseUrl
@@ -1500,8 +1479,6 @@ public struct TtsConfig {
         self.voice = voice
         self.kokoroModelDir = kokoroModelDir
         self.kokoroVoice = kokoroVoice
-        self.zipvoiceModelDir = zipvoiceModelDir
-        self.zipvoiceVoice = zipvoiceVoice
         self.executionProvider = executionProvider
         self.numThreads = numThreads
         self.denoiseLevel = denoiseLevel
@@ -1539,12 +1516,6 @@ extension TtsConfig: Equatable, Hashable {
         if lhs.kokoroVoice != rhs.kokoroVoice {
             return false
         }
-        if lhs.zipvoiceModelDir != rhs.zipvoiceModelDir {
-            return false
-        }
-        if lhs.zipvoiceVoice != rhs.zipvoiceVoice {
-            return false
-        }
         if lhs.executionProvider != rhs.executionProvider {
             return false
         }
@@ -1566,8 +1537,6 @@ extension TtsConfig: Equatable, Hashable {
         hasher.combine(voice)
         hasher.combine(kokoroModelDir)
         hasher.combine(kokoroVoice)
-        hasher.combine(zipvoiceModelDir)
-        hasher.combine(zipvoiceVoice)
         hasher.combine(executionProvider)
         hasher.combine(numThreads)
         hasher.combine(denoiseLevel)
@@ -1591,8 +1560,6 @@ public struct FfiConverterTypeTtsConfig: FfiConverterRustBuffer {
                 voice: FfiConverterString.read(from: &buf), 
                 kokoroModelDir: FfiConverterString.read(from: &buf), 
                 kokoroVoice: FfiConverterString.read(from: &buf), 
-                zipvoiceModelDir: FfiConverterString.read(from: &buf), 
-                zipvoiceVoice: FfiConverterString.read(from: &buf), 
                 executionProvider: FfiConverterString.read(from: &buf), 
                 numThreads: FfiConverterUInt32.read(from: &buf), 
                 denoiseLevel: FfiConverterTypeAudioDenoiseLevel.read(from: &buf)
@@ -1608,8 +1575,6 @@ public struct FfiConverterTypeTtsConfig: FfiConverterRustBuffer {
         FfiConverterString.write(value.voice, into: &buf)
         FfiConverterString.write(value.kokoroModelDir, into: &buf)
         FfiConverterString.write(value.kokoroVoice, into: &buf)
-        FfiConverterString.write(value.zipvoiceModelDir, into: &buf)
-        FfiConverterString.write(value.zipvoiceVoice, into: &buf)
         FfiConverterString.write(value.executionProvider, into: &buf)
         FfiConverterUInt32.write(value.numThreads, into: &buf)
         FfiConverterTypeAudioDenoiseLevel.write(value.denoiseLevel, into: &buf)
@@ -2145,10 +2110,6 @@ public enum TtsEngineMode {
      */
     case offlineKokoro
     /**
-     * Built-in offline ZipVoice-123M Distill INT8 (sherpa-onnx zero-shot flow-matching TTS)
-     */
-    case offlineZipVoice
-    /**
      * Native OS fallback speech (AVSpeechSynthesizer / Android TextToSpeech)
      */
     case system
@@ -2175,11 +2136,9 @@ public struct FfiConverterTypeTtsEngineMode: FfiConverterRustBuffer {
         
         case 1: return .offlineKokoro
         
-        case 2: return .offlineZipVoice
+        case 2: return .system
         
-        case 3: return .system
-        
-        case 4: return .onlineApi
+        case 3: return .onlineApi
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -2193,16 +2152,12 @@ public struct FfiConverterTypeTtsEngineMode: FfiConverterRustBuffer {
             writeInt(&buf, Int32(1))
         
         
-        case .offlineZipVoice:
+        case .system:
             writeInt(&buf, Int32(2))
         
         
-        case .system:
-            writeInt(&buf, Int32(3))
-        
-        
         case .onlineApi:
-            writeInt(&buf, Int32(4))
+            writeInt(&buf, Int32(3))
         
         }
     }
@@ -2416,13 +2371,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_epub_core_checksum_method_epubcoreengine_check_kokoro_model_dir() != 15960) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_epub_core_checksum_method_epubcoreengine_check_zipvoice_model_dir() != 45202) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_epub_core_checksum_method_epubcoreengine_curated_kokoro_voices() != 20576) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_epub_core_checksum_method_epubcoreengine_curated_zipvoice_voices() != 44630) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_epub_core_checksum_method_epubcoreengine_get_book_cover() != 35010) {
