@@ -135,6 +135,15 @@ if [ -d "$FLUID_PRODUCTS/FluidAudio_LuxTtsG2pResources.bundle" ]; then
   cp -R "$FLUID_PRODUCTS/FluidAudio_LuxTtsG2pResources.bundle" "$APP_BUNDLE/"
 fi
 
+if [ -d "$APPLE_DIR/Resources/Assets.xcassets" ]; then
+  xcrun actool "$APPLE_DIR/Resources/Assets.xcassets" \
+    --compile "$APP_BUNDLE" \
+    --platform iphoneos \
+    --minimum-deployment-target 17.0 \
+    --app-icon AppIcon \
+    --output-partial-info-plist "$IOS_BUILD_DIR/assetcatalog_info.plist" >/dev/null
+fi
+
 cat > "$APP_BUNDLE/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -146,6 +155,20 @@ cat > "$APP_BUNDLE/Info.plist" <<EOF
     <string>听书</string>
     <key>CFBundleExecutable</key>
     <string>EpubListenerApp</string>
+    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
+    <key>CFBundleIcons</key>
+    <dict>
+        <key>CFBundlePrimaryIcon</key>
+        <dict>
+            <key>CFBundleIconFiles</key>
+            <array>
+                <string>AppIcon60x60</string>
+            </array>
+            <key>CFBundleIconName</key>
+            <string>AppIcon</string>
+        </dict>
+    </dict>
     <key>CFBundleIdentifier</key>
     <string>$BUNDLE_ID</string>
     <key>CFBundleInfoDictionaryVersion</key>
