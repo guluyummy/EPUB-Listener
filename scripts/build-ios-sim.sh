@@ -77,6 +77,15 @@ cp "$ROOT_DIR/target/aarch64-apple-ios-sim/release/libepub_core.dylib" "$APP_BUN
 install_name_tool -id "@rpath/libepub_core.dylib" "$APP_BUNDLE/Frameworks/libepub_core.dylib"
 codesign --force --sign - "$APP_BUNDLE/Frameworks/libepub_core.dylib"
 
+# Embed SherpaOnnxC.framework & onnxruntime.framework (iOS Simulator slice) for ZipVoice 123M CPU.
+SHERPA_IOS_DIR="$ROOT_DIR/build/sherpa-ios-xcframework"
+if [ -d "$SHERPA_IOS_DIR/sherpa-onnx.xcframework/ios-arm64_x86_64-simulator/SherpaOnnxC.framework" ]; then
+  cp -R "$SHERPA_IOS_DIR/sherpa-onnx.xcframework/ios-arm64_x86_64-simulator/SherpaOnnxC.framework" "$APP_BUNDLE/Frameworks/"
+  cp -R "$SHERPA_IOS_DIR/onnxruntime.xcframework/ios-arm64_x86_64-simulator/onnxruntime.framework" "$APP_BUNDLE/Frameworks/"
+  codesign --force --sign - "$APP_BUNDLE/Frameworks/onnxruntime.framework"
+  codesign --force --sign - "$APP_BUNDLE/Frameworks/SherpaOnnxC.framework"
+fi
+
 xcrun --sdk iphonesimulator swiftc \
   -target "$TARGET_TRIPLE" \
   -sdk "$IOS_SDK" \
@@ -124,10 +133,14 @@ xcrun --sdk iphonesimulator swiftc \
   "$APPLE_DIR/Sources/EpubListenerApp/Views/SettingsView.swift" \
   "$APPLE_DIR/Sources/EpubListenerApp/Views/ContentView.swift"
 
-echo "[5/6] Bundling Kokoro CoreML (ANE-zh) models & Info.plist..."
+echo "[5/6] Bundling Kokoro CoreML (ANE-zh) & ZipVoice 123M INT8 models & Info.plist..."
 if [ -d "$ROOT_DIR/models/kokoro-ios-coreml/kokoro-82m-coreml" ]; then
   mkdir -p "$APP_BUNDLE/KokoroModels"
   cp -R "$ROOT_DIR/models/kokoro-ios-coreml/kokoro-82m-coreml" "$APP_BUNDLE/KokoroModels/"
+fi
+if [ -d "$ROOT_DIR/android/app/src/main/assets/models/zipvoice" ]; then
+  mkdir -p "$APP_BUNDLE/ZipVoiceModels"
+  cp -R "$ROOT_DIR/android/app/src/main/assets/models/zipvoice/." "$APP_BUNDLE/ZipVoiceModels/"
 fi
 if [ -d "$FLUID_PRODUCTS/FluidAudio_LuxTtsG2pResources.bundle" ]; then
   cp -R "$FLUID_PRODUCTS/FluidAudio_LuxTtsG2pResources.bundle" "$APP_BUNDLE/"

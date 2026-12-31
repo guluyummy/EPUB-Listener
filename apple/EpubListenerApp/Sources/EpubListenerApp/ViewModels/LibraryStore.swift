@@ -16,9 +16,13 @@ final class LibraryStore: ObservableObject {
     @Published var isSynthesizing: Bool = false
     @Published var isLoadingChapter: Bool = false
     @Published var isKokoroBundled: Bool = false
+    @Published var isZipVoiceBundled: Bool = false
     @Published var curatedVoices: [String] = [
         "zf_001", "zf_002", "zf_003", "zf_004", "zf_005",
         "zm_009", "zm_010", "zm_011", "af_maple", "af_sol",
+    ]
+    @Published var zipvoiceVoices: [String] = [
+        "news-female", "news-female-2", "leijun-1",
     ]
     @Published var settings: AppSettings = AppSettings(
         fontSize: 17.0,
@@ -77,7 +81,18 @@ final class LibraryStore: ObservableObject {
             self.books = eng.listBooks()
             self.settings = eng.getSettings()
             self.curatedVoices = eng.curatedKokoroVoices()
+            self.zipvoiceVoices = eng.curatedZipvoiceVoices()
             self.audio.setSpeed(self.settings.defaultSpeed)
+
+            // Wire bundled ZipVoice 123M INT8 directory inside the app bundle (auto-heal across container UUID changes).
+            let zipvoiceDir = Bundle.main.bundleURL.appendingPathComponent("ZipVoiceModels", isDirectory: true)
+            if FileManager.default.fileExists(atPath: zipvoiceDir.appendingPathComponent("encoder.int8.onnx").path) {
+                self.isZipVoiceBundled = true
+                if self.settings.tts.zipvoiceModelDir != zipvoiceDir.path {
+                    self.settings.tts.zipvoiceModelDir = zipvoiceDir.path
+                    try? eng.saveSettings(settings: self.settings)
+                }
+            }
 
             if self.books.isEmpty, let demo = try? eng.importDemoBook() {
                 self.books = eng.listBooks()
@@ -358,9 +373,7 @@ final class LibraryStore: ObservableObject {
         switch mode {
         case .offlineKokoro:
             return try await kokoroCoreML.synthesize(text: text, voice: voice, speed: speed)
-        case .offlineZipVoice:
-            throw NSError(domain: "LibraryStore", code: -3, userInfo: [NSLocalizedDescriptionKey: "ZipVoice 当前仅内置于 Android 版，iOS 请使用 Kokoro"])
-        case .onlineApi:
+        case .offlineZipVoice, .onlineApi:
             guard let engine else {
                 throw NSError(domain: "LibraryStore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Rust 引擎未初始化"])
             }
@@ -384,7 +397,7 @@ final class LibraryStore: ObservableObject {
         let gen = playbackGeneration
         let sentence = chapter.sentences[Int(currentSentenceIndex)]
         let mode = settings.tts.mode
-        let voice = settings.tts.kokoroVoice
+        let voice = mode == .offlineZipVoice ? settings.tts.zipvoiceVoice : settings.tts.kokoroVoice
         let speed = settings.defaultSpeed
         isPlaying = true
         hasActiveSession = true
@@ -397,7 +410,7 @@ final class LibraryStore: ObservableObject {
         }
 
         evictStalePrefetchCache()
-        let cacheKey = "\(currentChapterIndex):\(currentSentenceIndex):\(voice):\(speed)"
+        let cacheKey = "\(currentChapterIndex):\(currentSentenceIndex):\(mode):\(voice):\(speed)"
         if let cached = prefetchCache.removeValue(forKey: cacheKey) {
             do {
                 try audio.playAudioData(cached, speed: 1.0)

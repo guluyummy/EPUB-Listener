@@ -21,6 +21,7 @@ struct SettingsView: View {
 
     private let engineOptions: [EngineOption] = [
         EngineOption(mode: .offlineKokoro, title: "Kokoro", subtitle: "离线朗读", icon: "waveform"),
+        EngineOption(mode: .offlineZipVoice, title: "ZipVoice", subtitle: "离线克隆", icon: "sparkles"),
         EngineOption(mode: .system, title: "系统语音", subtitle: "无需下载", icon: "speaker.wave.2"),
         EngineOption(mode: .onlineApi, title: "在线语音", subtitle: "联网合成", icon: "cloud"),
     ]
@@ -121,6 +122,21 @@ struct SettingsView: View {
                         }
                     )) {
                         ForEach(store.curatedVoices, id: \.self) { voice in
+                            Text(VoiceLabel.displayName(voice)).tag(voice)
+                        }
+                    }
+                    .foregroundStyle(LGToken.inkPrimary)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    .listRowBackground(LGToken.card)
+                } else if store.settings.tts.mode == .offlineZipVoice {
+                    Picker("音色", selection: Binding<String>(
+                        get: { store.settings.tts.zipvoiceVoice },
+                        set: {
+                            store.settings.tts.zipvoiceVoice = $0
+                            store.saveSettings()
+                        }
+                    )) {
+                        ForEach(store.zipvoiceVoices, id: \.self) { voice in
                             Text(VoiceLabel.displayName(voice)).tag(voice)
                         }
                     }
@@ -273,7 +289,7 @@ struct SettingsView: View {
         case .offlineKokoro:
             return store.isKokoroBundled
         case .offlineZipVoice:
-            return false
+            return store.isZipVoiceBundled
         case .system:
             return true
         case .onlineApi:

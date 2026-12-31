@@ -225,9 +225,15 @@ static SHERPA_API: OnceLock<Result<SherpaApi, String>> = OnceLock::new();
 
 fn load_sherpa_api() -> Result<&'static SherpaApi, CoreError> {
     let res = SHERPA_API.get_or_init(|| unsafe {
+        #[cfg(target_os = "ios")]
+        let candidates = [
+            "@rpath/SherpaOnnxC.framework/SherpaOnnxC",
+            "SherpaOnnxC.framework/SherpaOnnxC",
+            "libsherpa-onnx-c-api.dylib",
+        ];
         #[cfg(target_os = "macos")]
         let candidates = ["libsherpa-onnx-c-api.dylib"];
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "ios", target_os = "macos")))]
         let candidates = ["libsherpa-onnx-c-api.so"];
 
         let mut handle: *mut c_void = std::ptr::null_mut();
@@ -314,10 +320,11 @@ pub fn synthesize_kokoro_sherpa(
 
     let api = load_sherpa_api()?;
     let threads = num_threads.clamp(1, 8) as c_int;
-    let normalized_provider = if provider.trim().is_empty() {
+    let trimmed_provider = provider.trim();
+    let normalized_provider = if trimmed_provider.is_empty() || trimmed_provider == "coreml-ane" {
         "cpu"
     } else {
-        provider.trim()
+        trimmed_provider
     };
     let cache_key = format!("{model_dir}|{threads}|{normalized_provider}");
 
@@ -606,10 +613,11 @@ pub fn synthesize_zipvoice_sherpa(
     let (prompt_samples, prompt_sr, prompt_text) = load_zipvoice_prompt(root, voice)?;
 
     let threads = num_threads.clamp(1, 8) as c_int;
-    let normalized_provider = if provider.trim().is_empty() {
+    let trimmed_provider = provider.trim();
+    let normalized_provider = if trimmed_provider.is_empty() || trimmed_provider == "coreml-ane" {
         "cpu"
     } else {
-        provider.trim()
+        trimmed_provider
     };
     let cache_key = format!("zipvoice|{model_dir}|{threads}|{normalized_provider}");
 
