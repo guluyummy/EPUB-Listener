@@ -108,6 +108,7 @@ struct BookshelfSidebar: View {
                             } label: {
                                 Label("删除", systemImage: "trash")
                             }
+                            .tint(LGToken.statusError)
                         }
                     }
                 }
