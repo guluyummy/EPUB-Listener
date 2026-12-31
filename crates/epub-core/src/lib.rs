@@ -187,8 +187,8 @@ fn write_demo_epub(path: &Path) -> Result<(), CoreError> {
         r#"<?xml version="1.0" encoding="utf-8"?>
         <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
           <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-            <dc:title>山谷听风 · Rust &amp; SwiftUI 示例</dc:title>
-            <dc:creator>EPUB Listener</dc:creator>
+            <dc:title>山谷听风</dc:title>
+            <dc:creator></dc:creator>
           </metadata>
           <manifest>
             <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
@@ -209,7 +209,7 @@ fn write_demo_epub(path: &Path) -> Result<(), CoreError> {
         <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/">
           <navMap>
             <navPoint id="p1"><navLabel><text>第一章 清晨山谷</text></navLabel><content src="ch1.xhtml"/></navPoint>
-            <navPoint id="p2"><navLabel><text>第二章 架构与听感</text></navLabel><content src="ch2.xhtml"/></navPoint>
+            <navPoint id="p2"><navLabel><text>第二章 午后微风</text></navLabel><content src="ch2.xhtml"/></navPoint>
           </navMap>
         </ncx>"#
             .as_bytes(),
@@ -220,7 +220,7 @@ fn write_demo_epub(path: &Path) -> Result<(), CoreError> {
         r#"<html xmlns="http://www.w3.org/1999/xhtml"><body>
         <h1>第一章 清晨山谷</h1>
         <p>清晨的薄雾笼罩着山谷，松林深处传来清脆的鸟鸣。旅人背起行囊，沿着青石小路缓缓向山顶走去。</p>
-        <p>微风吹过耳畔，带来淡淡的松针清香。点击任意一句即可立刻跳转朗读，底部液态玻璃播控条支持倍速切换与系统锁屏控制。</p>
+        <p>微风吹过耳畔，带来淡淡的松针清香。点击任意一句即可立刻跳转朗读，底部播放条支持倍速切换与锁屏控制。</p>
         <blockquote>静下来听一本书，时间会走得慢一些。</blockquote>
         </body></html>"#
             .as_bytes(),
@@ -229,9 +229,9 @@ fn write_demo_epub(path: &Path) -> Result<(), CoreError> {
     zw.start_file("OEBPS/ch2.xhtml", opts)?;
     zw.write_all(
         r#"<html xmlns="http://www.w3.org/1999/xhtml"><body>
-        <h1>第二章 架构与听感</h1>
-        <p>当前应用由共享 Rust 核心通过 Mozilla UniFFI 驱动，负责 EPUB 与 TXT 解析、智能分句、音频后处理以及本地进度持久化。</p>
-        <p>You can also import your own EPUB, TXT, or HTML books from the iOS Files app, or switch to OpenAI and Qwen online TTS in Settings.</p>
+        <h1>第二章 午后微风</h1>
+        <p>午后的阳光透过树梢洒在石阶上，远处的溪水声清晰可闻。翻开一页书，让声音陪着思绪慢慢远行。</p>
+        <p>你可以在书架右上角导入自己的电子书，也可以在设置中自由切换本地语音、系统语音或在线语音。</p>
         </body></html>"#
             .as_bytes(),
     )?;
@@ -401,13 +401,14 @@ mod tests {
     }
 
     #[test]
-    fn demo_book_preserves_xml_entities_and_deduplicates_across_paths() {
+    fn demo_book_and_deduplication_across_paths() {
         let tmp = tempfile::tempdir().unwrap();
         let data_dir = tmp.path().join("data");
         let engine = EpubCoreEngine::new(data_dir.to_string_lossy().into_owned()).unwrap();
 
         let demo = engine.import_demo_book().unwrap();
-        assert_eq!(demo.title, "山谷听风 · Rust & SwiftUI 示例");
+        assert_eq!(demo.title, "山谷听风");
+        assert!(demo.author.is_empty());
         assert_eq!(demo.chapters.len(), 2);
 
         // Copying the exact same file to a different temp directory should deduplicate to same book ID.

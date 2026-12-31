@@ -25,7 +25,7 @@ import java.io.File
 import java.io.FileOutputStream
 
 data class UiState(
-    val bootMessage: String? = "正在初始化 Rust Core 与内置 Kokoro 模型…",
+    val bootMessage: String? = "正在准备语音资源…",
     val coreVersion: String = "",
     val books: List<Book> = emptyList(),
     val selectedBook: Book? = null,
@@ -73,7 +73,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         try {
             val ctx = getApplication<Application>()
             val kokoroDir = BundledModelInstaller.installIfNeeded(ctx) { done, total ->
-                _state.update { it.copy(bootMessage = "首次启动解压内置 Kokoro INT8 模型 ($done/$total)…") }
+                _state.update { it.copy(bootMessage = "首次启动准备语音资源 ($done/$total)…") }
             }
 
             val dataDir = File(ctx.filesDir, "epub_listener_rust")
@@ -249,7 +249,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun testVoice() {
         val eng = engine ?: return
         val cfg = _state.value.settings ?: return
-        val sample = "你好，骁龙端侧 Kokoro 离线听书引擎已就绪。"
+        val sample = "你好，听书语音已就绪。"
         if (cfg.tts.mode == TtsEngineMode.SYSTEM) {
             audio.speakSystem(sample, cfg.defaultSpeed)
             return
@@ -264,7 +264,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             _state.update { it.copy(isSynthesizing = false) }
             result.onSuccess { wav ->
                 audio.playWavBytes(wav.audioBytes)
-                _state.update { it.copy(statusBanner = "Kokoro INT8 合成成功（${elapsed}ms · ${wav.sampleRate}Hz）") }
+                _state.update { it.copy(statusBanner = "正在播放测试音频") }
             }.onFailure { err ->
                 _state.update { it.copy(errorMessage = err.message) }
             }

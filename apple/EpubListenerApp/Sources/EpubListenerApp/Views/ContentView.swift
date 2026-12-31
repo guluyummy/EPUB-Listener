@@ -3,15 +3,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ContentView: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ObservedObject var store: LibraryStore
     @State private var showImporter = false
-    @State private var showSettingsSheet = false
-    @State private var iosNavPath: [String] = []
+    @State private var showFullPlayer = false
 
     var body: some View {
         ZStack {
-            backdrop
+            LGToken.background.ignoresSafeArea()
 
             #if os(macOS)
             NavigationSplitView {
@@ -23,59 +21,55 @@ struct ContentView: View {
             .navigationSplitViewStyle(.balanced)
             #else
             TabView {
-                NavigationStack(path: $iosNavPath) {
-                    ZStack {
-                        backdrop
-                        BookshelfSidebar(
-                            store: store,
-                            onImport: { showImporter = true },
-                            onSelectBook: { book in
-                                Task {
-                                    await store.openBook(book)
-                                    iosNavPath = [book.id]
-                                }
+                NavigationStack {
+                    BookshelfSidebar(
+                        store: store,
+                        onImport: { showImporter = true },
+                        onSelectBook: { book in
+                            Task {
+                                await store.openBook(book)
+                                showFullPlayer = true
                             }
-                        )
-                    }
-                    .navigationTitle("听书 · Rust")
+                        }
+                    )
+                    .navigationTitle("听书")
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button {
                                 showImporter = true
                             } label: {
                                 Image(systemName: "plus")
+                                    .foregroundStyle(LGToken.inkPrimary)
                             }
                             .accessibilityLabel("导入电子书")
                         }
                     }
-                    .navigationDestination(for: String.self) { _ in
-                        ZStack {
-                            backdrop
-                            ReaderView(store: store)
-                        }
-                    }
+                }
+                .safeAreaInset(edge: .bottom) {
+                    MiniPlayerBar(store: store, onExpand: { showFullPlayer = true })
                 }
                 .tabItem {
                     Label("书架", systemImage: "books.vertical")
                 }
 
                 NavigationStack {
-                    ZStack {
-                        backdrop
-                        ReaderView(store: store)
-                    }
-                }
-                .tabItem {
-                    Label("正在听", systemImage: "headphones")
-                }
-
-                NavigationStack {
                     SettingsView(store: store)
                         .navigationTitle("设置")
+                }
+                .safeAreaInset(edge: .bottom) {
+                    MiniPlayerBar(store: store, onExpand: { showFullPlayer = true })
                 }
                 .tabItem {
                     Label("设置", systemImage: "gearshape")
                 }
+            }
+            .tint(LGToken.accent)
+            .fullScreenCover(isPresented: $showFullPlayer) {
+                NavigationStack {
+                    ReaderView(store: store, onDismiss: { showFullPlayer = false })
+                }
+                .preferredColorScheme(.light)
+                .tint(LGToken.accent)
             }
             #endif
         }
@@ -83,7 +77,7 @@ struct ContentView: View {
             if let err = store.errorMessage {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(LGToken.accentCoral)
+                        .foregroundStyle(LGToken.statusError)
                     Text(err)
                         .font(.system(size: 12))
                         .foregroundStyle(LGToken.inkPrimary)
@@ -93,6 +87,7 @@ struct ContentView: View {
                     } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(LGToken.inkSecondary)
                     }
                     .buttonStyle(.plain)
                 }
@@ -100,12 +95,13 @@ struct ContentView: View {
                 .padding(.vertical, 10)
                 .background(
                     RoundedRectangle(cornerRadius: LGToken.radiusMd, style: .continuous)
-                        .fill(Color.black.opacity(0.82))
+                        .fill(LGToken.panel)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: LGToken.radiusMd, style: .continuous)
-                        .strokeBorder(LGToken.accentCoral.opacity(0.45), lineWidth: 0.5)
+                        .strokeBorder(LGToken.statusError.opacity(0.45), lineWidth: 0.75)
                 )
+                .shadow(color: LGToken.inkPrimary.opacity(0.10), radius: 8, y: 2)
                 .padding(.top, 12)
                 .padding(.horizontal, 16)
             }
@@ -120,24 +116,12 @@ struct ContentView: View {
             allowsMultipleSelection: false
         ) { result in
             if case .success(let urls) = result, let url = urls.first {
-                // Security-scoped access is safely held inside `LibraryStore.importBook` worker task.
                 store.importBook(from: url)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .epubImportRequested)) { _ in
             showImporter = true
         }
-    }
-
-    private var backdrop: some View {
-        LinearGradient(
-            colors: reduceTransparency
-                ? [LGToken.scrimReducedTransparency, LGToken.scrimReducedTransparency]
-                : [LGToken.scrimTop, LGToken.scrimBottom],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .ignoresSafeArea()
     }
 }
 

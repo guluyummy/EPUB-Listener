@@ -53,6 +53,11 @@ impl LocalStore {
         // Auto-heal stored absolute paths to the current container's `books/<filename>`.
         let mut healed = false;
         for book in &mut books {
+            if book.title.contains("Rust") {
+                book.title = "山谷听风".to_string();
+                book.author.clear();
+                healed = true;
+            }
             let p = Path::new(&book.file_path);
             if !p.exists() {
                 if let Some(fname) = p.file_name() {

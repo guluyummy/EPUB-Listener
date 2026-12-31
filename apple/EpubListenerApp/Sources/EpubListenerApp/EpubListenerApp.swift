@@ -24,9 +24,10 @@ struct EpubListenerApp: App {
 
     var body: some Scene {
         #if os(macOS)
-        WindowGroup("EPUB Listener") {
+        WindowGroup("听书") {
             ContentView(store: store)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(.light)
+                .tint(LGToken.accent)
                 .frame(minWidth: 820, minHeight: 560)
         }
         .windowStyle(.hiddenTitleBar)
@@ -59,9 +60,10 @@ struct EpubListenerApp: App {
             SettingsView(store: store)
         }
         #else
-        WindowGroup("EPUB Listener") {
+        WindowGroup("听书") {
             ContentView(store: store)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(.light)
+                .tint(LGToken.accent)
         }
         #endif
     }

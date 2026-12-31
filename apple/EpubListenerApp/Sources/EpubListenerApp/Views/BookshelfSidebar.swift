@@ -20,7 +20,7 @@ struct BookshelfSidebar: View {
                     size: LGToken.controlSm,
                     action: onImport
                 )
-                .help("导入 EPUB / TXT / HTML（⌘O）")
+                .help("导入电子书（⌘O）")
             }
             .padding(.horizontal, LGToken.space4)
             .padding(.vertical, LGToken.space3)
@@ -37,28 +37,28 @@ struct BookshelfSidebar: View {
                     Text("书架为空")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(LGToken.inkSecondary)
-                    Text("支持 EPUB、TXT（含 GBK）与 HTML")
+                    Text("支持导入 EPUB、TXT 与 HTML 电子书")
                         .font(.system(size: 12))
                         .foregroundStyle(LGToken.inkTertiary)
                         .multilineTextAlignment(.center)
-                    LiquidGlassGroup(spacing: LGToken.glassGroupSpacing) {
-                        HStack(spacing: LGToken.glassGroupSpacing) {
-                            PrimaryGlassButton("导入电子书", systemImage: "square.and.arrow.down", compact: true, action: onImport)
-                            Button("载入示例书") {
-                                store.importDemoBook()
-                            }
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(LGToken.inkPrimary)
-                            .padding(.horizontal, 14)
-                            .frame(height: LGToken.controlMd)
-                            .liquidGlassSurface(
-                                in: RoundedRectangle(cornerRadius: LGToken.radiusSm, style: .continuous),
-                                tint: Color.white.opacity(0.06),
-                                solidFallback: Color.white.opacity(0.08),
-                                interactive: true
-                            )
-                            .buttonStyle(.plain)
+                    HStack(spacing: LGToken.glassGroupSpacing) {
+                        PrimaryGlassButton("导入电子书", systemImage: "square.and.arrow.down", compact: true, action: onImport)
+                        Button("载入示例书") {
+                            store.importDemoBook()
                         }
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(LGToken.inkPrimary)
+                        .padding(.horizontal, 14)
+                        .frame(height: LGToken.controlMd)
+                        .background(
+                            RoundedRectangle(cornerRadius: LGToken.radiusSm, style: .continuous)
+                                .fill(LGToken.panel)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: LGToken.radiusSm, style: .continuous)
+                                .strokeBorder(LGToken.cardSubtleBorder, lineWidth: 0.5)
+                        )
+                        .buttonStyle(.plain)
                     }
                     .padding(.top, 4)
                     Spacer()
@@ -101,6 +101,7 @@ struct BookshelfSidebar: View {
                             BookRowView(book: book, cover: store.coverCache[book.id])
                         }
                         .listRowBackground(Color.clear)
+                        .listRowSeparatorTint(LGToken.hairlineDivider)
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) {
                                 store.removeBook(book)
@@ -114,21 +115,8 @@ struct BookshelfSidebar: View {
                 .scrollContentBackground(.hidden)
                 #endif
             }
-
-            HairlineDivider()
-
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(LGToken.accentEmerald)
-                    .frame(width: 6, height: 6)
-                Text("Rust Core v\(store.coreVersion) · UniFFI")
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(LGToken.inkTertiary)
-                Spacer()
-            }
-            .padding(.horizontal, LGToken.space4)
-            .padding(.vertical, LGToken.space2_5)
         }
+        .background(LGToken.background)
     }
 }
 
@@ -145,36 +133,41 @@ private struct BookRowView: View {
                         .scaledToFill()
                 } else {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(Color.white.opacity(0.08))
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(LGToken.panel)
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(LGToken.cardSubtleBorder, lineWidth: 0.5)
                         Text(String(book.title.prefix(1)))
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(LGToken.inkSecondary)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(LGToken.accent)
                     }
                 }
             }
-            .frame(width: 38, height: 50)
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .frame(width: 40, height: 52)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(book.title)
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(LGToken.inkPrimary)
                     .lineLimit(1)
 
-                HStack(spacing: 6) {
-                    if !book.author.isEmpty {
-                        Text(book.author)
-                            .lineLimit(1)
-                    }
-                    Text("\(book.chapters.count) 章")
-                        .monospacedDigit()
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(LGToken.inkTertiary)
+                Text(subtitleText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(LGToken.inkTertiary)
+                    .monospacedDigit()
+                    .lineLimit(1)
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
+    }
+
+    private var subtitleText: String {
+        let trimmedAuthor = book.author.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedAuthor.isEmpty {
+            return "\(book.chapters.count) 章"
+        }
+        return "\(trimmedAuthor) · \(book.chapters.count) 章"
     }
 }

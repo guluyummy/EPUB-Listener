@@ -18,36 +18,33 @@ extension Image {
     }
 }
 
-/// Converged Liquid Glass design tokens derived directly from `tokens.json`
-/// and `liquid-glass.md` (Duoasa/Liquid-Glass-Design-Spec).
+/// Birch Paper palette + Liquid Glass converged geometry tokens.
+/// - Background: #FAF8F2
+/// - Surface/Panel: #EFEADC
+/// - Accent: #7A5D0F
+/// - Body Ink: #23211B
 enum LGToken {
-    // MARK: - Accents
-    static let accentBlue = Color(red: 0.36, green: 0.58, blue: 0.98)          // #5C94FA
-    static let accentEmerald = Color(red: 0.30, green: 0.86, blue: 0.56)       // #4CDB90
-    static let accentEmeraldGlassTint = Color(red: 0.18, green: 0.86, blue: 0.48).opacity(0.40)
-    static let accentEmeraldSolid = Color(red: 0.16, green: 0.72, blue: 0.42)  // #29B86B
-    static let accentAmber = Color(red: 0.98, green: 0.75, blue: 0.32)         // #FABE52
-    static let accentCoral = Color(red: 1.00, green: 0.48, blue: 0.46)         // #FF7A75
+    // MARK: - Birch Paper Palette
+    static let background = Color(red: 250.0 / 255.0, green: 248.0 / 255.0, blue: 242.0 / 255.0) // #FAF8F2
+    static let panel = Color(red: 239.0 / 255.0, green: 234.0 / 255.0, blue: 220.0 / 255.0)      // #EFEADC
+    static let accent = Color(red: 122.0 / 255.0, green: 93.0 / 255.0, blue: 15.0 / 255.0)       // #7A5D0F
+    static let accentSoft = Color(red: 122.0 / 255.0, green: 93.0 / 255.0, blue: 15.0 / 255.0).opacity(0.12)
+    static let accentHighlight = Color(red: 122.0 / 255.0, green: 93.0 / 255.0, blue: 15.0 / 255.0).opacity(0.16)
+    static let statusReady = Color(red: 46.0 / 255.0, green: 125.0 / 255.0, blue: 79.0 / 255.0)
+    static let statusWarning = Color(red: 180.0 / 255.0, green: 112.0 / 255.0, blue: 20.0 / 255.0)
+    static let statusError = Color(red: 184.0 / 255.0, green: 58.0 / 255.0, blue: 52.0 / 255.0)
 
-    // MARK: - Dark Surfaces
-    static let scrimTop = Color(white: 0.062).opacity(0.84)
-    static let scrimBottom = Color(white: 0.080).opacity(0.90)
-    static let scrimReducedTransparency = Color(white: 0.072).opacity(0.98)
-    static let insetCard = Color.black.opacity(0.22)
-    static let insetCardReduced = Color.black.opacity(0.40)
-    static let inputField = Color.black.opacity(0.36)
-    static let statusPill = Color.black.opacity(0.24)
+    // MARK: - Ink
+    static let inkPrimary = Color(red: 35.0 / 255.0, green: 33.0 / 255.0, blue: 27.0 / 255.0)     // #23211B
+    static let inkSecondary = Color(red: 35.0 / 255.0, green: 33.0 / 255.0, blue: 27.0 / 255.0).opacity(0.64)
+    static let inkTertiary = Color(red: 35.0 / 255.0, green: 33.0 / 255.0, blue: 27.0 / 255.0).opacity(0.46)
+    static let onAccent = Color(red: 250.0 / 255.0, green: 248.0 / 255.0, blue: 242.0 / 255.0)
 
-    // MARK: - Dark Ink
-    static let inkPrimary = Color.white.opacity(0.96)
-    static let inkSecondary = Color.white.opacity(0.62)
-    static let inkTertiary = Color.white.opacity(0.46)
-    static let onPrimaryGlassButton = Color(red: 15.0 / 255.0, green: 15.0 / 255.0, blue: 15.0 / 255.0)
-
-    // MARK: - Borders
-    static let cardSubtleBorder = Color.white.opacity(0.07)
-    static let hairlineDivider = Color.white.opacity(0.07)
-    static let highContrastStroke = Color.white.opacity(0.30)
+    // MARK: - Borders & Dividers
+    static let cardSubtleBorder = Color(red: 35.0 / 255.0, green: 33.0 / 255.0, blue: 27.0 / 255.0).opacity(0.09)
+    static let hairlineDivider = Color(red: 35.0 / 255.0, green: 33.0 / 255.0, blue: 27.0 / 255.0).opacity(0.09)
+    static let highContrastStroke = Color(red: 35.0 / 255.0, green: 33.0 / 255.0, blue: 27.0 / 255.0).opacity(0.28)
+    static let statusPill = Color(red: 35.0 / 255.0, green: 33.0 / 255.0, blue: 27.0 / 255.0).opacity(0.07)
 
     // MARK: - Radii (continuous)
     static let radiusXs: CGFloat = 8
@@ -56,11 +53,8 @@ enum LGToken {
     static let radiusLg: CGFloat = 14
     static let radiusXl: CGFloat = 16
     static let radius2Xl: CGFloat = 22
-    static let radius3Xl: CGFloat = 24
-    static let radius4Xl: CGFloat = 26
 
     // MARK: - Control Heights
-    static let controlXs: CGFloat = 20
     static let controlSm: CGFloat = 28
     static let controlMd: CGFloat = 36
     static let controlLg: CGFloat = 44
@@ -73,7 +67,6 @@ enum LGToken {
     static let space4: CGFloat = 16
     static let space5: CGFloat = 20
     static let space6: CGFloat = 24
-    static let space8: CGFloat = 32
     static let glassGroupSpacing: CGFloat = 10
 }
 
@@ -102,8 +95,7 @@ struct LiquidGlassGroup<Content: View>: View {
     }
 }
 
-/// 4-state Liquid Glass surface modifier (iOS 26+ / macOS 26+ clear glass,
-/// older OS material fallback, Reduce Transparency solid fill, and Increased Contrast stroke).
+/// 4-state Liquid Glass surface modifier tuned for Birch Paper light surfaces.
 struct LiquidGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -119,7 +111,7 @@ struct LiquidGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
                 .background(shape.fill(solidFallback))
                 .overlay(
                     shape.strokeBorder(
-                        contrast == .increased ? LGToken.highContrastStroke : Color.white.opacity(0.12),
+                        contrast == .increased ? LGToken.highContrastStroke : LGToken.cardSubtleBorder,
                         lineWidth: 0.5
                     )
                 )
@@ -156,7 +148,7 @@ struct LiquidGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
             )
             .overlay(
                 shape.strokeBorder(
-                    contrast == .increased ? LGToken.highContrastStroke : Color.white.opacity(0.24),
+                    contrast == .increased ? LGToken.highContrastStroke : LGToken.cardSubtleBorder,
                     lineWidth: 0.5
                 )
             )
@@ -166,8 +158,8 @@ struct LiquidGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
 extension View {
     func liquidGlassSurface<S: InsettableShape>(
         in shape: S,
-        tint: Color = Color.white.opacity(0.06),
-        solidFallback: Color = Color.white.opacity(0.08),
+        tint: Color = LGToken.panel.opacity(0.65),
+        solidFallback: Color = LGToken.panel,
         interactive: Bool = false
     ) -> some View {
         modifier(
@@ -179,13 +171,8 @@ extension View {
             )
         )
     }
-
-    func glassTextLegibility(reduceTransparency: Bool) -> some View {
-        shadow(color: reduceTransparency ? .clear : Color.black.opacity(0.32), radius: 2, y: 0.5)
-    }
 }
 
-/// Idiomatic press/hover button style (replaces `DragGesture` so iOS touch & scroll never conflict).
 private struct GlassPressButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let pressedScale: CGFloat
@@ -196,12 +183,12 @@ private struct GlassPressButtonStyle: ButtonStyle {
         let scale: CGFloat = reduceMotion ? 1.0 : (configuration.isPressed ? pressedScale : (isHovering ? hoverScale : 1.0))
         configuration.label
             .scaleEffect(scale)
-            .opacity(configuration.isPressed ? 0.88 : 1.0)
+            .opacity(configuration.isPressed ? 0.86 : 1.0)
             .animation(reduceMotion ? nil : .easeOut(duration: configuration.isPressed ? 0.08 : 0.14), value: scale)
     }
 }
 
-/// Primary Liquid Glass CTA button (`44pt` or `36pt` compact, white glass tint).
+/// Primary accent button in Birch Paper style.
 struct PrimaryGlassButton: View {
     @State private var isHovering = false
 
@@ -222,7 +209,6 @@ struct PrimaryGlassButton: View {
             cornerRadius: compact ? LGToken.radiusSm : LGToken.radiusLg,
             style: .continuous
         )
-        let whiteOpacity: Double = isHovering ? 0.98 : 0.92
 
         Button(action: action) {
             HStack(spacing: 6) {
@@ -233,25 +219,19 @@ struct PrimaryGlassButton: View {
                 Text(title)
                     .font(.system(size: compact ? 13 : 14, weight: .semibold))
             }
-            .foregroundStyle(LGToken.onPrimaryGlassButton)
+            .foregroundStyle(LGToken.onAccent)
             .padding(.horizontal, compact ? 14 : 18)
             .frame(height: compact ? LGToken.controlMd : LGToken.controlLg)
-            .liquidGlassSurface(
-                in: shape,
-                tint: Color.white.opacity(whiteOpacity),
-                solidFallback: Color.white,
-                interactive: true
-            )
-            .shadow(color: Color.white.opacity(isHovering ? 0.24 : 0.14), radius: 16, y: 4)
+            .background(shape.fill(LGToken.accent))
+            .shadow(color: LGToken.accent.opacity(isHovering ? 0.25 : 0.14), radius: 10, y: 3)
         }
         .buttonStyle(GlassPressButtonStyle(pressedScale: 0.985, hoverScale: 1.01, isHovering: isHovering))
         .onHover { isHovering = $0 }
     }
 }
 
-/// Circular Liquid Glass icon button (`28pt`, `36pt`, or `44pt`).
+/// Circular icon button (accent-filled when prominent, warm paper glass when secondary).
 struct CircularGlassIconButton: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var isHovering = false
 
     let systemImage: String
@@ -275,20 +255,22 @@ struct CircularGlassIconButton: View {
     }
 
     var body: some View {
-        let tintOpacity: Double = prominent
-            ? (isHovering ? 0.98 : 0.92)
-            : (isHovering ? 0.12 : 0.06)
-
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: size >= 36 ? 15 : 12, weight: .semibold))
-                .foregroundStyle(prominent ? LGToken.onPrimaryGlassButton : LGToken.inkPrimary)
-                .glassTextLegibility(reduceTransparency: prominent || reduceTransparency)
+                .foregroundStyle(prominent ? LGToken.onAccent : LGToken.inkPrimary)
                 .frame(width: size, height: size)
+                .background {
+                    if prominent {
+                        Circle().fill(LGToken.accent)
+                    } else {
+                        Circle().fill(LGToken.panel.opacity(isHovering ? 0.95 : 0.72))
+                    }
+                }
                 .liquidGlassSurface(
                     in: Circle(),
-                    tint: Color.white.opacity(tintOpacity),
-                    solidFallback: prominent ? Color.white : Color.white.opacity(0.08),
+                    tint: prominent ? LGToken.accent.opacity(0.25) : LGToken.panel.opacity(0.35),
+                    solidFallback: prominent ? LGToken.accent : LGToken.panel,
                     interactive: true
                 )
         }
@@ -298,25 +280,23 @@ struct CircularGlassIconButton: View {
     }
 }
 
-/// Hairline 0.5pt divider matching `components.md`.
 struct HairlineDivider: View {
     var body: some View {
         Rectangle()
             .fill(LGToken.hairlineDivider)
             .frame(height: 0.5)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
     }
 }
 
-/// Single-layer dark inset card for reading areas (No Glass-on-Glass).
-struct DarkInsetCard<Content: View>: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+/// Single-layer warm Birch Paper panel card for reading content (No Glass-on-Glass).
+struct PaperPanelCard<Content: View>: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     let cornerRadius: CGFloat
     @ViewBuilder let content: () -> Content
 
-    init(cornerRadius: CGFloat = LGToken.radiusLg, @ViewBuilder content: @escaping () -> Content) {
+    init(cornerRadius: CGFloat = LGToken.radiusXl, @ViewBuilder content: @escaping () -> Content) {
         self.cornerRadius = cornerRadius
         self.content = content
     }
@@ -324,14 +304,31 @@ struct DarkInsetCard<Content: View>: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content()
-            .background(
-                shape.fill(reduceTransparency ? LGToken.insetCardReduced : LGToken.insetCard)
-            )
+            .background(shape.fill(LGToken.panel))
             .overlay(
                 shape.strokeBorder(
                     contrast == .increased ? LGToken.highContrastStroke : LGToken.cardSubtleBorder,
                     lineWidth: 0.5
                 )
             )
+    }
+}
+
+/// Shared clean voice display names (no technical codes or parentheses).
+enum VoiceLabel {
+    static func displayName(_ id: String) -> String {
+        switch id {
+        case "zf_001": return "中文女声 01"
+        case "zf_002": return "中文女声 02"
+        case "zf_003": return "中文女声 03"
+        case "zf_004": return "中文女声 04"
+        case "zf_005": return "中文女声 05"
+        case "zm_009": return "中文男声 09"
+        case "zm_010": return "中文男声 10"
+        case "zm_011": return "中文男声 11"
+        case "af_maple": return "英文女声 Maple"
+        case "af_sol": return "英文女声 Sol"
+        default: return id
+        }
     }
 }

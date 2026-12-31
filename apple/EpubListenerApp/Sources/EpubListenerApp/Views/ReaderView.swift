@@ -1,13 +1,16 @@
 import EpubCoreBindings
 import SwiftUI
 
-/// Reading canvas built on a single-layer dark inset card (strictly no glass-on-glass).
+/// Full-screen / detail reading canvas using warm Birch Paper panels (no pure black, no glass-on-glass).
 struct ReaderView: View {
     @ObservedObject var store: LibraryStore
+    var onDismiss: (() -> Void)? = nil
     @State private var showChapters = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
+            LGToken.background.ignoresSafeArea()
+
             VStack(spacing: 0) {
                 if let book = store.selectedBook {
                     #if os(macOS)
@@ -17,7 +20,8 @@ struct ReaderView: View {
 
                     if store.isLoadingChapter {
                         Spacer()
-                        ProgressView("正在解析章节…")
+                        ProgressView("正在加载章节…")
+                            .tint(LGToken.accent)
                         Spacer()
                     } else if let chapter = store.currentChapter, !chapter.sentences.isEmpty {
                         readingBody(chapter: chapter)
@@ -44,14 +48,25 @@ struct ReaderView: View {
                 .frame(width: 320, height: 380)
         }
         #else
-        .navigationTitle(store.currentChapter?.title ?? store.selectedBook?.title ?? "阅读")
+        .navigationTitle(store.currentChapter?.title ?? store.selectedBook?.title ?? "听书")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let onDismiss {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: onDismiss) {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(LGToken.inkPrimary)
+                    }
+                    .accessibilityLabel("收起播放页")
+                }
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     store.toggleReaderMode()
                 } label: {
                     Image(systemName: store.settings.readerMode ? "list.number" : "doc.plaintext")
+                        .foregroundStyle(LGToken.inkPrimary)
                 }
                 .accessibilityLabel(store.settings.readerMode ? "切换到单句列表" : "切换到整篇阅读")
 
@@ -59,6 +74,7 @@ struct ReaderView: View {
                     showChapters = true
                 } label: {
                     Image(systemName: "list.bullet")
+                        .foregroundStyle(LGToken.inkPrimary)
                 }
                 .accessibilityLabel("章节目录")
             }
@@ -135,7 +151,7 @@ struct ReaderView: View {
     private func readingBody(chapter: ChapterContent) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                DarkInsetCard(cornerRadius: LGToken.radiusXl) {
+                PaperPanelCard(cornerRadius: LGToken.radiusXl) {
                     VStack(alignment: .leading, spacing: LGToken.space4) {
                         if store.settings.readerMode {
                             ForEach(Array(chapter.blocks.enumerated()), id: \.offset) { _, block in
@@ -182,12 +198,12 @@ struct ReaderView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(
                         RoundedRectangle(cornerRadius: LGToken.radiusXs, style: .continuous)
-                            .fill(isActive ? LGToken.accentBlue.opacity(0.20) : Color.clear)
+                            .fill(isActive ? LGToken.accentHighlight : Color.clear)
                     )
                     .overlay(alignment: .leading) {
                         if block.kind == .quote {
                             RoundedRectangle(cornerRadius: 2)
-                                .fill(LGToken.inkTertiary)
+                                .fill(LGToken.accent.opacity(0.6))
                                 .frame(width: 3)
                                 .padding(.vertical, 2)
                         }
@@ -206,7 +222,7 @@ struct ReaderView: View {
         return HStack(alignment: .firstTextBaseline, spacing: LGToken.space3) {
             Text("\(index + 1)")
                 .font(.system(size: 11, weight: .medium).monospacedDigit())
-                .foregroundStyle(isActive ? LGToken.accentBlue : LGToken.inkTertiary)
+                .foregroundStyle(isActive ? LGToken.accent : LGToken.inkTertiary)
                 .frame(width: 28, alignment: .trailing)
 
             Text(text)
@@ -219,7 +235,7 @@ struct ReaderView: View {
         .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: LGToken.radiusSm, style: .continuous)
-                .fill(isActive ? LGToken.accentBlue.opacity(0.20) : Color.white.opacity(0.02))
+                .fill(isActive ? LGToken.accentHighlight : LGToken.background.opacity(0.55))
         )
         .contentShape(Rectangle())
         .onTapGesture {
@@ -236,9 +252,6 @@ struct ReaderView: View {
             Text("选择或导入一本书开始听书")
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(LGToken.inkSecondary)
-            Text("解析、分句与语音管线由共享 Rust Core（UniFFI）驱动")
-                .font(.system(size: 12))
-                .foregroundStyle(LGToken.inkTertiary)
             Spacer()
         }
         .frame(maxWidth: .infinity)
@@ -254,17 +267,22 @@ struct ReaderView: View {
                     } label: {
                         HStack {
                             Text(ch.title)
+                                .foregroundStyle(ch.index == store.currentChapterIndex ? LGToken.accent : LGToken.inkPrimary)
+                                .fontWeight(ch.index == store.currentChapterIndex ? .semibold : .regular)
                                 .lineLimit(1)
                             Spacer()
                             if ch.index == store.currentChapterIndex {
                                 Image(systemName: "checkmark")
-                                    .foregroundStyle(LGToken.accentBlue)
+                                    .foregroundStyle(LGToken.accent)
                             }
                         }
                     }
                     .buttonStyle(.plain)
                     .padding(.vertical, 4)
+                    .listRowBackground(ch.index == store.currentChapterIndex ? LGToken.accentSoft : Color.clear)
                 }
+                .scrollContentBackground(.hidden)
+                .background(LGToken.background)
             }
         }
     }

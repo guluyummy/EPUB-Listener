@@ -1,7 +1,7 @@
 import EpubCoreBindings
 import SwiftUI
 
-/// Floating Liquid Glass playback capsule docked above the bottom reading area.
+/// Floating playback capsule docked at the bottom of the full-screen reader view.
 struct GlassPlayerBar: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ObservedObject var store: LibraryStore
@@ -15,29 +15,9 @@ struct GlassPlayerBar: View {
         let current = total > 0 ? Int(store.currentSentenceIndex) + 1 : 0
 
         HStack(spacing: LGToken.space3) {
-            #if os(macOS)
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(statusDotColor)
-                    .frame(width: 6, height: 6)
-                    .shadow(color: statusDotColor.opacity(0.65), radius: 3)
-                Text(engineLabel)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(LGToken.inkPrimary)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 10)
-            .frame(height: LGToken.controlSm)
-            .background(
-                RoundedRectangle(cornerRadius: LGToken.radiusSm, style: .continuous)
-                    .fill(LGToken.statusPill)
-            )
-            #endif
-
             Text("\(current)/\(total)")
                 .font(.system(size: 12, weight: .medium).monospacedDigit())
                 .foregroundStyle(LGToken.inkSecondary)
-                .glassTextLegibility(reduceTransparency: reduceTransparency)
 
             Spacer(minLength: 4)
 
@@ -52,6 +32,7 @@ struct GlassPlayerBar: View {
 
                     if store.isSynthesizing {
                         ProgressView()
+                            .tint(LGToken.accent)
                             .controlSize(.small)
                             .frame(width: LGToken.controlLg, height: LGToken.controlLg)
                     } else {
@@ -110,31 +91,89 @@ struct GlassPlayerBar: View {
         .padding(.vertical, LGToken.space2_5)
         .frame(maxWidth: 680)
         .background {
-            shape.fill(Color(white: 0.06).opacity(reduceTransparency ? 0.96 : 0.64))
+            shape.fill(LGToken.panel.opacity(reduceTransparency ? 0.98 : 0.88))
         }
         .liquidGlassSurface(
             in: shape,
-            tint: Color.white.opacity(0.06),
-            solidFallback: Color(white: 0.08).opacity(0.96),
+            tint: LGToken.panel.opacity(0.45),
+            solidFallback: LGToken.panel,
             interactive: false
         )
+        .shadow(color: LGToken.inkPrimary.opacity(0.08), radius: 12, y: 4)
     }
+}
 
-    private var statusDotColor: Color {
-        if store.isPlaying { return LGToken.accentEmerald }
-        switch store.settings.tts.mode {
-        case .offlineKokoro: return LGToken.accentEmerald
-        case .system: return LGToken.accentBlue
-        case .onlineApi: return LGToken.accentAmber
-        }
-    }
+/// Compact mini player bar docked above the bottom Tab bar.
+/// Hidden when not playing; tapping expands the full-screen player.
+struct MiniPlayerBar: View {
+    @ObservedObject var store: LibraryStore
+    let onExpand: () -> Void
 
-    private var engineLabel: String {
-        switch store.settings.tts.mode {
-        case .offlineKokoro: return "Kokoro CoreML"
-        case .system: return "系统语音"
-        case .onlineApi:
-            return store.settings.tts.provider == .qwen ? "Qwen API" : "OpenAI API"
+    var body: some View {
+        if let book = store.selectedBook, (store.isPlaying || store.isSynthesizing) {
+            let totalChapters = book.chapters.count
+            let totalSentences = store.currentChapter?.sentences.count ?? 0
+            let currentSentence = totalSentences > 0 ? Int(store.currentSentenceIndex) + 1 : 0
+            let progressRatio: Double = totalSentences > 0
+                ? Double(currentSentence) / Double(totalSentences)
+                : 0.0
+            let progressText = totalChapters > 0
+                ? "第 \(Int(store.currentChapterIndex) + 1)/\(totalChapters) 章 · \(currentSentence)/\(totalSentences) 句"
+                : "\(currentSentence)/\(totalSentences) 句"
+
+            let shape = RoundedRectangle(cornerRadius: LGToken.radiusXl, style: .continuous)
+
+            VStack(spacing: 0) {
+                HStack(spacing: LGToken.space3) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(book.title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(LGToken.inkPrimary)
+                            .lineLimit(1)
+                        Text(progressText)
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundStyle(LGToken.inkSecondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    if store.isSynthesizing {
+                        ProgressView()
+                            .tint(LGToken.accent)
+                            .frame(width: LGToken.controlMd, height: LGToken.controlMd)
+                    } else {
+                        CircularGlassIconButton(
+                            systemImage: store.isPlaying ? "pause.fill" : "play.fill",
+                            accessibilityLabel: store.isPlaying ? "暂停" : "播放",
+                            size: LGToken.controlMd,
+                            prominent: true,
+                            action: store.togglePlayPause
+                        )
+                    }
+                }
+                .padding(.horizontal, LGToken.space4)
+                .padding(.vertical, LGToken.space2_5)
+
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Rectangle().fill(LGToken.inkPrimary.opacity(0.08))
+                        Rectangle()
+                            .fill(LGToken.accent)
+                            .frame(width: geo.size.width * progressRatio)
+                    }
+                }
+                .frame(height: 2.5)
+            }
+            .clipShape(shape)
+            .background(shape.fill(LGToken.panel.opacity(0.95)))
+            .overlay(shape.strokeBorder(LGToken.cardSubtleBorder, lineWidth: 0.5))
+            .shadow(color: LGToken.inkPrimary.opacity(0.08), radius: 10, y: 3)
+            .contentShape(shape)
+            .onTapGesture(perform: onExpand)
+            .padding(.horizontal, LGToken.space4)
+            .padding(.bottom, LGToken.space2)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 }

@@ -4,35 +4,57 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var store: LibraryStore
 
+    private struct EngineOption: Identifiable {
+        let mode: TtsEngineMode
+        let title: String
+        var id: TtsEngineMode { mode }
+    }
+
+    private let engineOptions: [EngineOption] = [
+        EngineOption(mode: .offlineKokoro, title: "本地语音"),
+        EngineOption(mode: .system, title: "系统语音"),
+        EngineOption(mode: .onlineApi, title: "在线语音"),
+    ]
+
     var body: some View {
         Form {
             Section("朗读引擎") {
-                Picker("引擎模式", selection: Binding<TtsEngineMode>(
-                    get: { store.settings.tts.mode },
-                    set: {
-                        store.settings.tts.mode = $0
+                ForEach(engineOptions) { option in
+                    let selected = store.settings.tts.mode == option.mode
+                    Button {
+                        store.settings.tts.mode = option.mode
                         store.saveSettings()
+                    } label: {
+                        HStack {
+                            Text(option.title)
+                                .font(.system(size: 15, weight: selected ? .semibold : .regular))
+                                .foregroundStyle(selected ? LGToken.accent : LGToken.inkPrimary)
+                            Spacer()
+                            if selected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(LGToken.accent)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
                     }
-                )) {
-                    Text("Kokoro CoreML").tag(TtsEngineMode.offlineKokoro)
-                    Text("系统语音").tag(TtsEngineMode.system)
-                    Text("在线 API").tag(TtsEngineMode.onlineApi)
+                    .buttonStyle(.plain)
+                    .listRowBackground(selected ? LGToken.accentSoft : LGToken.panel)
                 }
-                .pickerStyle(.segmented)
+
+                HStack {
+                    Text("状态")
+                        .foregroundStyle(LGToken.inkSecondary)
+                    Spacer()
+                    Text(engineReady ? "已就绪" : "未就绪")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(engineReady ? LGToken.statusReady : LGToken.statusWarning)
+                }
+                .listRowBackground(LGToken.panel)
 
                 if store.settings.tts.mode == .offlineKokoro {
-                    HStack {
-                        Label(
-                            store.isKokoroBundled
-                                ? "已内置 Kokoro-82M v1.1-zh CoreML（ANE 加速）"
-                                : "未检测到内置模型（首次合成将按需加载）",
-                            systemImage: store.isKokoroBundled ? "checkmark.seal.fill" : "exclamationmark.triangle"
-                        )
-                        .font(.caption)
-                        .foregroundStyle(store.isKokoroBundled ? LGToken.accentEmerald : LGToken.accentAmber)
-                    }
-
-                    Picker("内置音色（10 款精选）", selection: Binding<String>(
+                    Picker("音色", selection: Binding<String>(
                         get: { store.settings.tts.kokoroVoice },
                         set: {
                             store.settings.tts.kokoroVoice = $0
@@ -40,11 +62,12 @@ struct SettingsView: View {
                         }
                     )) {
                         ForEach(store.curatedVoices, id: \.self) { voice in
-                            Text(voiceDisplayName(voice)).tag(voice)
+                            Text(VoiceLabel.displayName(voice)).tag(voice)
                         }
                     }
+                    .listRowBackground(LGToken.panel)
                 } else if store.settings.tts.mode == .onlineApi {
-                    Picker("接口协议", selection: Binding<TtsApiProvider>(
+                    Picker("服务商", selection: Binding<TtsApiProvider>(
                         get: { store.settings.tts.provider },
                         set: { provider in
                             store.settings.tts.provider = provider
@@ -61,44 +84,55 @@ struct SettingsView: View {
                         }
                     )) {
                         Text("OpenAI 兼容").tag(TtsApiProvider.openAi)
-                        Text("阿里云百炼 Qwen").tag(TtsApiProvider.qwen)
+                        Text("通义语音").tag(TtsApiProvider.qwen)
                     }
+                    .listRowBackground(LGToken.panel)
 
-                    TextField("API URL", text: Binding(
+                    TextField("接口地址", text: Binding(
                         get: { store.settings.tts.baseUrl },
                         set: { store.settings.tts.baseUrl = $0; store.saveSettings() }
                     ))
-                    SecureField("API Key", text: Binding(
+                    .listRowBackground(LGToken.panel)
+
+                    SecureField("密钥", text: Binding(
                         get: { store.settings.tts.apiKey },
                         set: { store.settings.tts.apiKey = $0; store.saveSettings() }
                     ))
-                    TextField("模型名称", text: Binding(
+                    .listRowBackground(LGToken.panel)
+
+                    TextField("模型", text: Binding(
                         get: { store.settings.tts.model },
                         set: { store.settings.tts.model = $0; store.saveSettings() }
                     ))
+                    .listRowBackground(LGToken.panel)
+
                     TextField("音色", text: Binding(
                         get: { store.settings.tts.voice },
                         set: { store.settings.tts.voice = $0; store.saveSettings() }
                     ))
+                    .listRowBackground(LGToken.panel)
                 }
 
                 HStack {
                     Button(store.isSynthesizing ? "合成中…" : "测试发音") {
                         store.testVoice()
                     }
+                    .foregroundStyle(LGToken.accent)
                     .disabled(store.isSynthesizing)
                     Spacer()
                     if let banner = store.statusBanner {
                         Text(banner)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(LGToken.inkSecondary)
                     }
                 }
+                .listRowBackground(LGToken.panel)
             }
 
             Section("阅读排版") {
                 VStack(alignment: .leading) {
                     Text("正文字号 (\(Int(store.settings.fontSize)) pt)")
+                        .foregroundStyle(LGToken.inkPrimary)
                     Slider(
                         value: Binding(
                             get: { Double(store.settings.fontSize) },
@@ -110,7 +144,9 @@ struct SettingsView: View {
                         in: 14...26,
                         step: 1
                     )
+                    .tint(LGToken.accent)
                 }
+                .listRowBackground(LGToken.panel)
 
                 Toggle("整篇阅读视图", isOn: Binding(
                     get: { store.settings.readerMode },
@@ -119,27 +155,27 @@ struct SettingsView: View {
                         store.saveSettings()
                     }
                 ))
+                .tint(LGToken.accent)
+                .listRowBackground(LGToken.panel)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(LGToken.background)
         #if os(macOS)
         .formStyle(.grouped)
-        .frame(width: 520, height: 420)
+        .frame(width: 520, height: 460)
         #endif
     }
 
-    private func voiceDisplayName(_ id: String) -> String {
-        switch id {
-        case "zf_001": return "中文女声 01 (zf_001 · 默认)"
-        case "zf_002": return "中文女声 02 (zf_002)"
-        case "zf_003": return "中文女声 03 (zf_003)"
-        case "zf_004": return "中文女声 04 (zf_004)"
-        case "zf_005": return "中文女声 05 (zf_005)"
-        case "zm_009": return "中文男声 09 (zm_009)"
-        case "zm_010": return "中文男声 10 (zm_010)"
-        case "zm_011": return "中文男声 11 (zm_011)"
-        case "af_maple": return "英文女声 Maple (af_maple)"
-        case "af_sol": return "英文女声 Sol (af_sol)"
-        default: return id
+    private var engineReady: Bool {
+        switch store.settings.tts.mode {
+        case .offlineKokoro:
+            return store.isKokoroBundled
+        case .system:
+            return true
+        case .onlineApi:
+            return !store.settings.tts.baseUrl.trimmingCharacters(in: .whitespaces).isEmpty
+                && !store.settings.tts.apiKey.trimmingCharacters(in: .whitespaces).isEmpty
         }
     }
 }

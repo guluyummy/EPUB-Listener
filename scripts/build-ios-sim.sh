@@ -141,7 +141,7 @@ cat > "$APP_BUNDLE/Info.plist" <<EOF
     <key>CFBundleDevelopmentRegion</key>
     <string>zh_CN</string>
     <key>CFBundleDisplayName</key>
-    <string>EPUB Listener</string>
+    <string>听书</string>
     <key>CFBundleExecutable</key>
     <string>EpubListenerApp</string>
     <key>CFBundleIdentifier</key>
@@ -149,7 +149,7 @@ cat > "$APP_BUNDLE/Info.plist" <<EOF
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>EPUB Listener</string>
+    <string>听书</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

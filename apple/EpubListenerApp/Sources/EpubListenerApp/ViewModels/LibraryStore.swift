@@ -81,7 +81,7 @@ final class LibraryStore: ObservableObject {
             }
         } catch {
             self.engine = nil
-            self.errorMessage = "初始化 Rust 引擎失败: \(error.localizedDescription)"
+            self.errorMessage = "初始化失败: \(error.localizedDescription)"
         }
 
         Task {
@@ -299,28 +299,25 @@ final class LibraryStore: ObservableObject {
     }
 
     func testVoice() {
-        let sample = "你好，内置 Kokoro CoreML 离线语音引擎已就绪。"
+        let sample = "你好，听书语音已就绪。"
         if settings.tts.mode == .system {
             audio.speakSystem(text: sample, speed: settings.defaultSpeed)
-            statusBanner = "正在使用系统语音试听"
+            statusBanner = "正在播放测试音频"
             return
         }
         isSynthesizing = true
         let mode = settings.tts.mode
         let voice = settings.tts.kokoroVoice
         let speed = settings.defaultSpeed
-        let start = Date()
 
         Task {
             do {
                 let data = try await synthesizeAudioBytes(text: sample, mode: mode, voice: voice, speed: speed)
-                let ms = Int(Date().timeIntervalSince(start) * 1000)
                 await MainActor.run {
                     self.isSynthesizing = false
                     do {
                         try self.audio.playAudioData(data, speed: 1.0)
-                        let label = mode == .offlineKokoro ? "Kokoro CoreML" : "在线 API"
-                        self.statusBanner = "\(label) 试听成功（耗时 \(ms)ms）"
+                        self.statusBanner = "正在播放测试音频"
                     } catch {
                         self.errorMessage = "音频播放失败: \(error.localizedDescription)"
                     }
