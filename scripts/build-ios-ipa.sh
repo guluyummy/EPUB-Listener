@@ -133,10 +133,10 @@ xcrun --sdk iphoneos swiftc \
   -o "$APP_BUNDLE/EpubListenerApp" \
   "${SWIFT_SOURCES[@]}"
 
-echo "[5/6] Bundling Kokoro CoreML (fp32 Vocoder_v2, bilingual zh+en G2P), Matcha-zh-en & Info.plist..."
+echo "[5/6] Bundling Kokoro CoreML (fast fp16 Vocoder + fp32 CPU Noise/Tail, bilingual zh+en G2P), Matcha-zh-en & Info.plist..."
 if [ -d "$ROOT_DIR/models/kokoro-ios-coreml/kokoro-82m-coreml" ]; then
   mkdir -p "$APP_BUNDLE/KokoroModels/kokoro-82m-coreml"
-  rsync -a --exclude 'g2pw' --exclude 'KokoroVocoder.mlmodelc' \
+  rsync -a --exclude 'g2pw' --exclude 'KokoroVocoder_v2.mlmodelc' \
     "$ROOT_DIR/models/kokoro-ios-coreml/kokoro-82m-coreml/" \
     "$APP_BUNDLE/KokoroModels/kokoro-82m-coreml/"
 fi
@@ -195,9 +195,9 @@ cat > "$APP_BUNDLE/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.4.0</string>
+    <string>0.5.0</string>
     <key>CFBundleVersion</key>
-    <string>4</string>
+    <string>5</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>LSSupportsOpeningDocumentsInPlace</key>

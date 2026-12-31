@@ -23,6 +23,11 @@ final class EnglishLexiconG2P: @unchecked Sendable {
         "vc", "lp", "gp", "ma", "rd", "pr", "hr", "qa", "ui", "ux", "os", "ios",
     ]
 
+    /// Pre-load the US-English lexicon in the background so the first English word has zero disk-parse stall.
+    func preload() {
+        _ = loadLexiconIfNeeded()
+    }
+
     private func loadLexiconIfNeeded() -> [String: String] {
         if let lexicon { return lexicon }
         var map: [String: String] = [:]

@@ -56,6 +56,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     private var engine: EpubCoreEngine? = null
     private var playJob: Job? = null
+    private var prefetchJob: Job? = null
+    private val prefetchCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
     private var hasPaused = false
 
     private val audio = AudioPlayerManager(application) {
@@ -337,6 +339,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     private fun stopPlayback() {
         playJob?.cancel()
+        prefetchJob?.cancel()
         hasPaused = false
         audio.stop()
         _state.update { it.copy(isPlaying = false, hasActiveSession = false, isSynthesizing = false) }
@@ -361,6 +364,14 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
 
         val (synthSpeed, playbackRate) = splitSpeed(cfg.tts.mode, cfg.defaultSpeed)
+        val cacheKey = "${cur.chapterIndex}:$idx:${cfg.tts.mode}:${cfg.tts.kokoroVoice}:$synthSpeed"
+        val cached = prefetchCache.remove(cacheKey)
+        if (cached != null) {
+            audio.playWavBytes(cached, playbackRate)
+            schedulePrefetch(cur.chapterIndex, idx + 1, sentences, cfg, synthSpeed)
+            return
+        }
+
         playJob = viewModelScope.launch {
             _state.update { it.copy(isSynthesizing = true) }
             val res = withContext(Dispatchers.IO) {
@@ -369,8 +380,38 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             _state.update { it.copy(isSynthesizing = false) }
             res.onSuccess { wav ->
                 audio.playWavBytes(wav.audioBytes, playbackRate)
+                schedulePrefetch(cur.chapterIndex, idx + 1, sentences, cfg, synthSpeed)
             }.onFailure { err ->
                 _state.update { it.copy(isPlaying = false, errorMessage = err.message) }
+            }
+        }
+    }
+
+    private fun schedulePrefetch(
+        chapterIdx: UInt,
+        startIdx: Int,
+        sentences: List<String>,
+        cfg: AppSettings,
+        synthSpeed: Float,
+    ) {
+        val eng = engine ?: return
+        prefetchJob?.cancel()
+        val endIdx = (startIdx + 3).coerceAtMost(sentences.size)
+        if (startIdx >= endIdx) return
+        // Prune stale cache entries outside the active lookahead window.
+        val keep = (startIdx until endIdx).map {
+            "$chapterIdx:$it:${cfg.tts.mode}:${cfg.tts.kokoroVoice}:$synthSpeed"
+        }.toSet()
+        prefetchCache.keys.retainAll(keep)
+
+        prefetchJob = viewModelScope.launch(Dispatchers.IO) {
+            for (i in startIdx until endIdx) {
+                val key = "$chapterIdx:$i:${cfg.tts.mode}:${cfg.tts.kokoroVoice}:$synthSpeed"
+                if (prefetchCache.containsKey(key)) continue
+                val res = runCatching { eng.synthesizeSentence(sentences[i], synthSpeed) }.getOrNull()
+                if (res != null) {
+                    prefetchCache[key] = res.audioBytes
+                }
             }
         }
     }

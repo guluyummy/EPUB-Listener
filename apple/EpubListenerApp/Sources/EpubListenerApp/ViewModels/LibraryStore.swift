@@ -547,17 +547,14 @@ final class LibraryStore: ObservableObject {
         let mode = settings.tts.mode
         let voice = settings.tts.kokoroVoice
         let (synthSpeed, _) = splitSpeed(for: mode, requested: settings.defaultSpeed)
-        let keepKeys: Set<String> = [
-            "\(currentChapterIndex):\(currentSentenceIndex):\(mode):\(voice):\(synthSpeed)",
-            "\(currentChapterIndex):\(currentSentenceIndex + 1):\(mode):\(voice):\(synthSpeed)",
-            "\(currentChapterIndex):\(currentSentenceIndex + 2):\(mode):\(voice):\(synthSpeed)",
-            "\(currentChapterIndex):\(currentSentenceIndex + 3):\(mode):\(voice):\(synthSpeed)",
-        ]
+        let keepKeys: Set<String> = Set((0...5).map { offset in
+            "\(currentChapterIndex):\(currentSentenceIndex + UInt32(offset)):\(mode):\(voice):\(synthSpeed)"
+        })
         prefetchCache = prefetchCache.filter { keepKeys.contains($0.key) }
     }
 
     private func schedulePrefetchNext(gen: UInt64) {
-        schedulePrefetchWindow(gen: gen, startIndex: Int(currentSentenceIndex) + 1, count: 2)
+        schedulePrefetchWindow(gen: gen, startIndex: Int(currentSentenceIndex) + 1, count: 5)
     }
 
     private func schedulePrefetchWindow(gen: UInt64, startIndex: Int, count: Int) {
