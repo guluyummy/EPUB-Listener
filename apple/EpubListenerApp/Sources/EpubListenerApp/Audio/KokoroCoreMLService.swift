@@ -50,11 +50,16 @@ actor KokoroCoreMLService {
 
         let dir = bundledModelsRoot()
         let task = Task<KokoroAneManager, Error> {
+            // Always use `.aneTailCpu` (Noise + Tail iSTFT on fp32 CPU) instead of `.default`
+            // (`.aneTailGpu` on iOS <= 26): Metal GPU phase accumulation in KokoroNoise_v2 /
+            // KokoroTail_v2 drops SNR to ~20 dB (local windows 12 dB) and causes muffled /
+            // slurred speech on real iPhones, whereas `.aneTailCpu` + fp32 Vocoder_v2 is
+            // bit-exact with pure CPU fp32 (SNR 999 dB) and faster.
             let mgr = KokoroAneManager(
                 variant: .mandarin,
                 defaultVoice: targetVoice,
                 directory: dir,
-                computeUnits: .default,
+                computeUnits: .aneTailCpu,
                 version: .legacy,
                 vocoderPrecision: .float32
             )

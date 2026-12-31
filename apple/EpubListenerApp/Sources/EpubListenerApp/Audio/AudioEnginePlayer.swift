@@ -20,6 +20,7 @@ final class AudioEnginePlayer: NSObject, AVSpeechSynthesizerDelegate, @unchecked
     private let speechSynthesizer = AVSpeechSynthesizer()
 
     private var connectedFormat: AVAudioFormat?
+    private var connectedThroughTimePitch: Bool = false
     private var activeTempURL: URL?
     private var currentSpeed: Float = 1.0
     private var activeToken: UInt64 = 0
@@ -45,22 +46,30 @@ final class AudioEnginePlayer: NSObject, AVSpeechSynthesizerDelegate, @unchecked
         engine.attach(playerNode)
         engine.attach(timePitch)
         timePitch.bypass = true
-        engine.connect(playerNode, to: timePitch, format: nil)
-        engine.connect(timePitch, to: engine.mainMixerNode, format: nil)
+        engine.connect(playerNode, to: engine.mainMixerNode, format: nil)
+        connectedThroughTimePitch = false
     }
 
-    private func reconnectIfNeeded(for format: AVAudioFormat) {
+    private func reconnectIfNeeded(for format: AVAudioFormat, useTimePitch: Bool) {
         if let existing = connectedFormat,
            existing.sampleRate == format.sampleRate,
-           existing.channelCount == format.channelCount {
+           existing.channelCount == format.channelCount,
+           connectedThroughTimePitch == useTimePitch {
             return
         }
         engine.stop()
         engine.disconnectNodeOutput(playerNode)
         engine.disconnectNodeOutput(timePitch)
-        engine.connect(playerNode, to: timePitch, format: format)
-        engine.connect(timePitch, to: engine.mainMixerNode, format: format)
+        if useTimePitch {
+            timePitch.bypass = false
+            engine.connect(playerNode, to: timePitch, format: format)
+            engine.connect(timePitch, to: engine.mainMixerNode, format: format)
+        } else {
+            timePitch.bypass = true
+            engine.connect(playerNode, to: engine.mainMixerNode, format: format)
+        }
         connectedFormat = format
+        connectedThroughTimePitch = useTimePitch
     }
 
     private func setupRemoteCommands() {
@@ -139,7 +148,8 @@ final class AudioEnginePlayer: NSObject, AVSpeechSynthesizerDelegate, @unchecked
 
         do {
             let audioFile = try AVAudioFile(forReading: tempURL)
-            reconnectIfNeeded(for: audioFile.processingFormat)
+            let useTimePitch = abs(currentSpeed - 1.0) >= 0.001
+            reconnectIfNeeded(for: audioFile.processingFormat, useTimePitch: useTimePitch)
             if !engine.isRunning {
                 try engine.start()
             }
