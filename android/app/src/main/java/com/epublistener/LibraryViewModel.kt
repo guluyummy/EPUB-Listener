@@ -272,6 +272,44 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun dismissMiniPlayer() {
+        stopPlayback()
+    }
+
+    fun removeBook(book: Book) {
+        val eng = engine ?: return
+        val wasSelected = _state.value.selectedBook?.id == book.id
+        if (wasSelected) {
+            stopPlayback()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                eng.removeBook(book.id)
+                val updated = eng.listBooks()
+                if (wasSelected) {
+                    val nextBook = updated.firstOrNull()
+                    val progress = nextBook?.let { eng.getProgress(it.id) }
+                    val chIdx = progress?.chapterIndex ?: 0u
+                    val sIdx = progress?.sentenceIndex ?: 0u
+                    val chapter = nextBook?.let { runCatching { eng.loadChapter(it.id, chIdx) }.getOrNull() }
+                    _state.update {
+                        it.copy(
+                            books = updated,
+                            selectedBook = nextBook,
+                            chapter = chapter,
+                            chapterIndex = chIdx,
+                            sentenceIndex = sIdx,
+                        )
+                    }
+                } else {
+                    _state.update { it.copy(books = updated) }
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(errorMessage = "移除书籍失败: ${e.message}") }
+            }
+        }
+    }
+
     fun clearError() {
         _state.update { it.copy(errorMessage = null) }
     }

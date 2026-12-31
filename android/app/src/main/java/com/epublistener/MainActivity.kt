@@ -150,6 +150,7 @@ private fun EpubListenerRoot(vm: LibraryViewModel, state: UiState, palette: AppP
                             palette = palette,
                             onTogglePlay = vm::togglePlayPause,
                             onExpand = { showFullPlayer = true },
+                            onDismiss = vm::dismissMiniPlayer,
                         )
                     }
                     NavigationBar(containerColor = palette.card) {
@@ -190,6 +191,7 @@ private fun EpubListenerRoot(vm: LibraryViewModel, state: UiState, palette: AppP
                             vm.openBook(book)
                             showFullPlayer = true
                         },
+                        onRemove = vm::removeBook,
                     )
                 } else {
                     SettingsTab(state = state, palette = palette, vm = vm)

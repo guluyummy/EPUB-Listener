@@ -24,12 +24,14 @@ import androidx.compose.ui.unit.sp
 import com.epublistener.LibraryViewModel
 import com.epublistener.UiState
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MiniPlayerBar(
     state: UiState,
     palette: AppPalette,
     onTogglePlay: () -> Unit,
     onExpand: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
     val book = state.selectedBook ?: return
     val totalChapters = book.chapters.size
@@ -42,65 +44,83 @@ fun MiniPlayerBar(
         "$currentSentence/$totalSentences 句"
     }
 
-    Surface(
-        color = palette.card,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(0.5.dp, palette.border),
-        shadowElevation = 2.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .clickable(onClick = onExpand),
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value != SwipeToDismissBoxValue.Settled) {
+                onDismiss()
+                true
+            } else {
+                false
+            }
+        },
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = true,
+        enableDismissFromEndToStart = true,
+        backgroundContent = {},
     ) {
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        book.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.inkMuted,
-                        maxLines = 1,
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                if (state.isSynthesizing) {
-                    CircularProgressIndicator(
-                        color = palette.accent,
-                        modifier = Modifier.size(32.dp),
-                        strokeWidth = 2.5.dp,
-                    )
-                } else {
-                    FilledIconButton(
-                        onClick = onTogglePlay,
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = palette.accent,
-                            contentColor = palette.onAccent,
-                        ),
-                    ) {
-                        Icon(
-                            if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (state.isPlaying) "暂停" else "播放",
+        Surface(
+            color = palette.card,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(0.5.dp, palette.border),
+            shadowElevation = 2.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .clickable(onClick = onExpand),
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            book.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkMuted,
+                            maxLines = 1,
                         )
                     }
+                    Spacer(Modifier.width(8.dp))
+                    if (state.isSynthesizing) {
+                        CircularProgressIndicator(
+                            color = palette.accent,
+                            modifier = Modifier.size(32.dp),
+                            strokeWidth = 2.5.dp,
+                        )
+                    } else {
+                        FilledIconButton(
+                            onClick = onTogglePlay,
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = palette.accent,
+                                contentColor = palette.onAccent,
+                            ),
+                        ) {
+                            Icon(
+                                if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (state.isPlaying) "暂停" else "播放",
+                            )
+                        }
+                    }
                 }
+                LinearProgressIndicator(
+                    progress = { progress },
+                    color = palette.accent,
+                    trackColor = palette.ink.copy(alpha = 0.08f),
+                    modifier = Modifier.fillMaxWidth().height(2.5.dp),
+                )
             }
-            LinearProgressIndicator(
-                progress = { progress },
-                color = palette.accent,
-                trackColor = palette.ink.copy(alpha = 0.08f),
-                modifier = Modifier.fillMaxWidth().height(2.5.dp),
-            )
         }
     }
 }

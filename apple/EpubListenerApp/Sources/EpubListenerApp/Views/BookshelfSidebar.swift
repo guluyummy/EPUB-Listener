@@ -102,7 +102,7 @@ struct BookshelfSidebar: View {
                         }
                         .listRowBackground(Color.clear)
                         .listRowSeparatorTint(LGToken.hairlineDivider)
-                        .swipeActions(edge: .trailing) {
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             Button(role: .destructive) {
                                 store.removeBook(book)
                             } label: {

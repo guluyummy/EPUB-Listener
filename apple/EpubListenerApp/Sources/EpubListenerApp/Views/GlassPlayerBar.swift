@@ -104,10 +104,11 @@ struct GlassPlayerBar: View {
 }
 
 /// Compact mini player bar docked above the bottom Tab bar.
-/// Hidden when not playing; tapping expands the full-screen player.
+/// Hidden when not active; tapping expands the full-screen player; swiping horizontally dismisses & stops playback.
 struct MiniPlayerBar: View {
     @ObservedObject var store: LibraryStore
     let onExpand: () -> Void
+    @State private var dragOffset: CGFloat = 0
 
     var body: some View {
         if let book = store.selectedBook, (store.isPlaying || store.isSynthesizing || store.hasActiveSession) {
@@ -122,6 +123,7 @@ struct MiniPlayerBar: View {
                 : "\(currentSentence)/\(totalSentences) 句"
 
             let shape = RoundedRectangle(cornerRadius: LGToken.radiusXl, style: .continuous)
+            let dismissProgress = min(1.0, abs(dragOffset) / 160.0)
 
             VStack(spacing: 0) {
                 HStack(spacing: LGToken.space3) {
@@ -170,7 +172,36 @@ struct MiniPlayerBar: View {
             .overlay(shape.strokeBorder(LGToken.cardSubtleBorder, lineWidth: 0.5))
             .shadow(color: LGToken.inkPrimary.opacity(0.08), radius: 10, y: 3)
             .contentShape(shape)
+            .offset(x: dragOffset)
+            .opacity(1.0 - dismissProgress * 0.55)
             .onTapGesture(perform: onExpand)
+            .gesture(
+                DragGesture(minimumDistance: 16, coordinateSpace: .local)
+                    .onChanged { value in
+                        if abs(value.translation.width) > abs(value.translation.height) {
+                            dragOffset = value.translation.width
+                        }
+                    }
+                    .onEnded { value in
+                        let shouldDismiss = abs(value.translation.width) > 85
+                            || abs(value.predictedEndTranslation.width) > 140
+                        if shouldDismiss {
+                            let target: CGFloat = value.translation.width >= 0 ? 420 : -420
+                            withAnimation(.easeOut(duration: 0.18)) {
+                                dragOffset = target
+                            }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                                store.stopPlayback()
+                                dragOffset = 0
+                            }
+                        } else {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                dragOffset = 0
+                            }
+                        }
+                    }
+            )
+            .onAppear { dragOffset = 0 }
             .padding(.horizontal, LGToken.space4)
             .padding(.bottom, LGToken.space2)
             .transition(.move(edge: .bottom).combined(with: .opacity))
