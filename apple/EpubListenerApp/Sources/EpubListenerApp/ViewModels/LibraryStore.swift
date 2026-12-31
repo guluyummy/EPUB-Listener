@@ -121,15 +121,45 @@ final class LibraryStore: ObservableObject {
     func importBook(from url: URL) {
         guard let engine else { return }
         errorMessage = nil
+        // Acquire security scope synchronously on the caller's turn before hopping off-main.
+        let accessed = url.startAccessingSecurityScopedResource()
         Task.detached(priority: .userInitiated) {
-            let accessed = url.startAccessingSecurityScopedResource()
             defer {
                 if accessed {
                     url.stopAccessingSecurityScopedResource()
                 }
             }
+
+            // Copy via NSFileCoordinator into local tmp sandbox first so iCloud Drive,
+            // Files providers, and security-scoped URLs are 100% readable by Rust std::fs.
+            let stageDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("epub_import_\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: stageDir) }
+
             do {
-                let book = try engine.importBook(sourcePath: url.path)
+                try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
+                let stagedURL = stageDir.appendingPathComponent(url.lastPathComponent)
+
+                var coordinatorError: NSError?
+                var copyError: Error?
+                let coordinator = NSFileCoordinator()
+                coordinator.coordinate(readingItemAt: url, options: [], error: &coordinatorError) { readableURL in
+                    do {
+                        if FileManager.default.fileExists(atPath: stagedURL.path) {
+                            try FileManager.default.removeItem(at: stagedURL)
+                        }
+                        try FileManager.default.copyItem(at: readableURL, to: stagedURL)
+                    } catch {
+                        copyError = error
+                    }
+                }
+                if (coordinatorError ?? copyError) != nil {
+                    // Fallback: direct Data read (handles some third-party FileProvider URLs).
+                    let raw = try Data(contentsOf: url)
+                    try raw.write(to: stagedURL, options: .atomic)
+                }
+
+                let book = try engine.importBook(sourcePath: stagedURL.path)
                 let updated = engine.listBooks()
                 await MainActor.run {
                     self.books = updated

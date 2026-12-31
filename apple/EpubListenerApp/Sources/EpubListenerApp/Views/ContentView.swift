@@ -108,20 +108,32 @@ struct ContentView: View {
         }
         .fileImporter(
             isPresented: $showImporter,
-            allowedContentTypes: [
-                UTType(filenameExtension: "epub") ?? .data,
-                .plainText,
-                .html,
-            ],
+            allowedContentTypes: Self.supportedImportTypes,
             allowsMultipleSelection: false
         ) { result in
-            if case .success(let urls) = result, let url = urls.first {
-                store.importBook(from: url)
+            switch result {
+            case .success(let urls):
+                if let url = urls.first {
+                    store.importBook(from: url)
+                }
+            case .failure(let error):
+                store.errorMessage = "选择文件失败: \(error.localizedDescription)"
             }
+        }
+        .onOpenURL { url in
+            store.importBook(from: url)
         }
         .onReceive(NotificationCenter.default.publisher(for: .epubImportRequested)) { _ in
             showImporter = true
         }
+    }
+
+    private static var supportedImportTypes: [UTType] {
+        var types: [UTType] = [.epub, .plainText, .html, .text, .data, .item]
+        if let extEpub = UTType(filenameExtension: "epub"), !types.contains(extEpub) {
+            types.insert(extEpub, at: 0)
+        }
+        return types
     }
 }
 

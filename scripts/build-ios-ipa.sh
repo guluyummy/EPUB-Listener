@@ -187,6 +187,21 @@ cat > "$APP_BUNDLE/Info.plist" <<EOF
     <true/>
     <key>UIFileSharingEnabled</key>
     <true/>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>EPUB Document</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>org.idpf.epub-container</string>
+                <string>public.plain-text</string>
+                <string>public.html</string>
+            </array>
+        </dict>
+    </array>
     <key>MinimumOSVersion</key>
     <string>17.0</string>
     <key>UIDeviceFamily</key>
