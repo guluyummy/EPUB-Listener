@@ -132,3 +132,98 @@ pub fn inspect_wav(bytes: &[u8]) -> (u32, u32) {
     };
     (sample_rate.max(8_000), ms)
 }
+
+/// Decode a PCM16 (or IEEE float32) WAV buffer into mono f32 samples in [-1.0, 1.0] and sample rate.
+pub fn decode_wav_pcm16_mono(bytes: &[u8]) -> Result<(Vec<f32>, u32), String> {
+    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err("无效的 WAV 文件头".to_string());
+    }
+
+    let mut audio_format: u16 = 1;
+    let mut channels: u16 = 1;
+    let mut sample_rate: u32 = 24_000;
+    let mut bits_per_sample: u16 = 16;
+    let mut data_slice: Option<&[u8]> = None;
+
+    let mut offset = 12usize;
+    while offset + 8 <= bytes.len() {
+        let chunk_id = &bytes[offset..offset + 4];
+        let chunk_size = u32::from_le_bytes([
+            bytes[offset + 4],
+            bytes[offset + 5],
+            bytes[offset + 6],
+            bytes[offset + 7],
+        ]) as usize;
+        let payload_start = offset + 8;
+
+        if chunk_id == b"fmt " && payload_start + 16 <= bytes.len() {
+            audio_format = u16::from_le_bytes([bytes[payload_start], bytes[payload_start + 1]]);
+            channels = u16::from_le_bytes([bytes[payload_start + 2], bytes[payload_start + 3]]);
+            sample_rate = u32::from_le_bytes([
+                bytes[payload_start + 4],
+                bytes[payload_start + 5],
+                bytes[payload_start + 6],
+                bytes[payload_start + 7],
+            ]);
+            bits_per_sample =
+                u16::from_le_bytes([bytes[payload_start + 14], bytes[payload_start + 15]]);
+        } else if chunk_id == b"data" {
+            let remaining = bytes.len().saturating_sub(payload_start);
+            let actual = chunk_size.min(remaining);
+            data_slice = Some(&bytes[payload_start..payload_start + actual]);
+            break;
+        }
+
+        let padded = chunk_size.saturating_add(chunk_size & 1);
+        offset = match payload_start.checked_add(padded) {
+            Some(next) if next > offset => next,
+            _ => break,
+        };
+    }
+
+    let data = data_slice.ok_or_else(|| "WAV 缺少 data 块".to_string())?;
+    let ch = channels.max(1) as usize;
+
+    let samples: Vec<f32> = match (audio_format, bits_per_sample) {
+        (1, 16) => {
+            let frame_bytes = 2 * ch;
+            let num_frames = data.len() / frame_bytes;
+            let mut out = Vec::with_capacity(num_frames);
+            for f in 0..num_frames {
+                let mut sum = 0.0_f32;
+                for c in 0..ch {
+                    let i = f * frame_bytes + c * 2;
+                    let v = i16::from_le_bytes([data[i], data[i + 1]]) as f32 / 32768.0;
+                    sum += v;
+                }
+                out.push(sum / ch as f32);
+            }
+            out
+        }
+        (3, 32) => {
+            let frame_bytes = 4 * ch;
+            let num_frames = data.len() / frame_bytes;
+            let mut out = Vec::with_capacity(num_frames);
+            for f in 0..num_frames {
+                let mut sum = 0.0_f32;
+                for c in 0..ch {
+                    let i = f * frame_bytes + c * 4;
+                    let v = f32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]);
+                    sum += v;
+                }
+                out.push((sum / ch as f32).clamp(-1.0, 1.0));
+            }
+            out
+        }
+        _ => {
+            return Err(format!(
+                "不支持的 WAV 格式 (format={audio_format}, bits={bits_per_sample})"
+            ));
+        }
+    };
+
+    if samples.is_empty() {
+        return Err("参考音频采样为空".to_string());
+    }
+    Ok((samples, sample_rate.max(8_000)))
+}

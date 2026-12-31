@@ -33,9 +33,11 @@ data class UiState(
     val chapterIndex: UInt = 0u,
     val sentenceIndex: UInt = 0u,
     val isPlaying: Boolean = false,
+    val hasActiveSession: Boolean = false,
     val isSynthesizing: Boolean = false,
     val settings: AppSettings? = null,
     val curatedVoices: List<String> = emptyList(),
+    val zipvoiceVoices: List<String> = emptyList(),
     val statusBanner: String? = null,
     val errorMessage: String? = null,
 )
@@ -72,7 +74,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private suspend fun initializeApp() = withContext(Dispatchers.IO) {
         try {
             val ctx = getApplication<Application>()
-            val kokoroDir = BundledModelInstaller.installIfNeeded(ctx) { done, total ->
+            val installed = BundledModelInstaller.installAllIfNeeded(ctx) { done, total ->
                 _state.update { it.copy(bootMessage = "首次启动准备语音资源 ($done/$total)…") }
             }
 
@@ -80,16 +82,26 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             val eng = EpubCoreEngine(dataDir.absolutePath)
             engine = eng
 
-            // Ensure bundled Kokoro INT8 directory is wired into Rust settings.
+            // Ensure bundled Kokoro INT8 & ZipVoice 123M INT8 directories are wired into Rust settings.
             var cfg = eng.getSettings()
-            if (cfg.tts.kokoroModelDir.isBlank() || !File(cfg.tts.kokoroModelDir).exists()) {
-                val updatedTts: TtsConfig = cfg.tts.copy(
-                    mode = TtsEngineMode.OFFLINE_KOKORO,
-                    kokoroModelDir = kokoroDir.absolutePath,
+            var needsSave = false
+            var ttsCfg: TtsConfig = cfg.tts
+            if (ttsCfg.kokoroModelDir.isBlank() || !File(ttsCfg.kokoroModelDir).exists()) {
+                ttsCfg = ttsCfg.copy(
+                    kokoroModelDir = installed.kokoroDir.absolutePath,
                     executionProvider = "cpu",
                     numThreads = 4u,
                 )
-                cfg = cfg.copy(tts = updatedTts)
+                needsSave = true
+            }
+            if (ttsCfg.zipvoiceModelDir.isBlank() || !File(ttsCfg.zipvoiceModelDir).exists()) {
+                ttsCfg = ttsCfg.copy(
+                    zipvoiceModelDir = installed.zipvoiceDir.absolutePath,
+                )
+                needsSave = true
+            }
+            if (needsSave) {
+                cfg = cfg.copy(tts = ttsCfg)
                 eng.saveSettings(cfg)
             }
 
@@ -116,6 +128,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     sentenceIndex = sIdx,
                     settings = cfg,
                     curatedVoices = eng.curatedKokoroVoices(),
+                    zipvoiceVoices = eng.curatedZipvoiceVoices(),
                 )
             }
         } catch (e: Exception) {
@@ -279,7 +292,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         playJob?.cancel()
         hasPaused = false
         audio.stop()
-        _state.update { it.copy(isPlaying = false, isSynthesizing = false) }
+        _state.update { it.copy(isPlaying = false, hasActiveSession = false, isSynthesizing = false) }
     }
 
     private fun startCurrentSentence() {
@@ -293,7 +306,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
         playJob?.cancel()
         hasPaused = false
-        _state.update { it.copy(isPlaying = true, errorMessage = null) }
+        _state.update { it.copy(isPlaying = true, hasActiveSession = true, errorMessage = null) }
 
         if (cfg.tts.mode == TtsEngineMode.SYSTEM) {
             audio.speakSystem(sentence, cfg.defaultSpeed)

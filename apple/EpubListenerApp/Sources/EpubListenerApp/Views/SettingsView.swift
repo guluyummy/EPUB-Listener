@@ -272,6 +272,8 @@ struct SettingsView: View {
         switch store.settings.tts.mode {
         case .offlineKokoro:
             return store.isKokoroBundled
+        case .offlineZipVoice:
+            return false
         case .system:
             return true
         case .onlineApi:

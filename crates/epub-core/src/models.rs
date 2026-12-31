@@ -63,6 +63,8 @@ pub struct PlaybackProgress {
 pub enum TtsEngineMode {
     /// Built-in offline Kokoro-82M v1.1 (CoreML ANE on iOS/macOS, sherpa-onnx INT8 on Android Snapdragon)
     OfflineKokoro,
+    /// Built-in offline ZipVoice-123M Distill INT8 (sherpa-onnx zero-shot flow-matching TTS)
+    OfflineZipVoice,
     /// Native OS fallback speech (AVSpeechSynthesizer / Android TextToSpeech)
     System,
     /// OpenAI-compatible or Qwen DashScope HTTP TTS API (synthesized in Rust)
@@ -82,6 +84,10 @@ pub enum AudioDenoiseLevel {
     Deep,
 }
 
+fn default_zipvoice_voice() -> String {
+    "news-female".to_string()
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct TtsConfig {
     pub mode: TtsEngineMode,
@@ -92,6 +98,10 @@ pub struct TtsConfig {
     pub voice: String,
     pub kokoro_model_dir: String,
     pub kokoro_voice: String,
+    #[serde(default)]
+    pub zipvoice_model_dir: String,
+    #[serde(default = "default_zipvoice_voice")]
+    pub zipvoice_voice: String,
     pub execution_provider: String,
     pub num_threads: u32,
     pub denoise_level: AudioDenoiseLevel,
@@ -108,6 +118,8 @@ impl Default for TtsConfig {
             voice: "alloy".to_string(),
             kokoro_model_dir: String::new(),
             kokoro_voice: "zf_001".to_string(),
+            zipvoice_model_dir: String::new(),
+            zipvoice_voice: default_zipvoice_voice(),
             execution_provider: "cpu".to_string(),
             num_threads: 4,
             denoise_level: AudioDenoiseLevel::Light,

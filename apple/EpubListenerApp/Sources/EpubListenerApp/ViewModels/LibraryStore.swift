@@ -12,6 +12,7 @@ final class LibraryStore: ObservableObject {
     @Published var currentChapterIndex: UInt32 = 0
     @Published var currentSentenceIndex: UInt32 = 0
     @Published var isPlaying: Bool = false
+    @Published var hasActiveSession: Bool = false
     @Published var isSynthesizing: Bool = false
     @Published var isLoadingChapter: Bool = false
     @Published var isKokoroBundled: Bool = false
@@ -33,6 +34,8 @@ final class LibraryStore: ObservableObject {
             voice: "alloy",
             kokoroModelDir: "",
             kokoroVoice: "zf_001",
+            zipvoiceModelDir: "",
+            zipvoiceVoice: "news-female",
             executionProvider: "coreml-ane",
             numThreads: 4,
             denoiseLevel: .light
@@ -345,6 +348,7 @@ final class LibraryStore: ObservableObject {
         hasPausedPlayback = false
         prefetchTask?.cancel()
         isPlaying = false
+        hasActiveSession = false
         isSynthesizing = false
         audio.stop()
         updateNowPlaying()
@@ -354,6 +358,8 @@ final class LibraryStore: ObservableObject {
         switch mode {
         case .offlineKokoro:
             return try await kokoroCoreML.synthesize(text: text, voice: voice, speed: speed)
+        case .offlineZipVoice:
+            throw NSError(domain: "LibraryStore", code: -3, userInfo: [NSLocalizedDescriptionKey: "ZipVoice 当前仅内置于 Android 版，iOS 请使用 Kokoro"])
         case .onlineApi:
             guard let engine else {
                 throw NSError(domain: "LibraryStore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Rust 引擎未初始化"])
@@ -381,6 +387,7 @@ final class LibraryStore: ObservableObject {
         let voice = settings.tts.kokoroVoice
         let speed = settings.defaultSpeed
         isPlaying = true
+        hasActiveSession = true
         errorMessage = nil
         updateNowPlaying()
 

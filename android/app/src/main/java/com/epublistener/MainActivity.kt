@@ -81,6 +81,9 @@ private fun voiceDisplayName(id: String): String = when (id) {
     "zm_011" -> "中文男声 11"
     "af_maple" -> "英文女声 Maple"
     "af_sol" -> "英文女声 Sol"
+    "news-female" -> "播音女声"
+    "news-female-2" -> "新闻女声"
+    "leijun-1" -> "沉稳男声"
     else -> id
 }
 
@@ -204,7 +207,7 @@ private fun EpubListenerRoot(vm: LibraryViewModel, state: UiState, palette: AppP
             },
             bottomBar = {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    if (state.selectedBook != null && (state.isPlaying || state.isSynthesizing)) {
+                    if (state.selectedBook != null && (state.isPlaying || state.isSynthesizing || state.hasActiveSession)) {
                         MiniPlayerBar(
                             state = state,
                             palette = palette,
@@ -592,6 +595,7 @@ private fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewMode
     val cfg = state.settings ?: return
     val engines = listOf(
         EngineChoice(TtsEngineMode.OFFLINE_KOKORO, "Kokoro", "离线朗读", Icons.Rounded.GraphicEq),
+        EngineChoice(TtsEngineMode.OFFLINE_ZIP_VOICE, "ZipVoice", "离线克隆", Icons.Rounded.AutoAwesome),
         EngineChoice(TtsEngineMode.SYSTEM, "系统语音", "无需下载", Icons.Rounded.RecordVoiceOver),
         EngineChoice(TtsEngineMode.ONLINE_API, "在线语音", "联网合成", Icons.Rounded.Cloud),
     )
@@ -712,6 +716,40 @@ private fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewMode
                             }
                         }
                         if (idx < state.curatedVoices.lastIndex) {
+                            HorizontalDivider(color = palette.border)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 音色分组（ZipVoice 模式）
+        if (cfg.tts.mode == TtsEngineMode.OFFLINE_ZIP_VOICE && state.zipvoiceVoices.isNotEmpty()) {
+            item {
+                SettingsGroup(title = "音色", palette = palette) {
+                    state.zipvoiceVoices.forEachIndexed { idx, voice ->
+                        val selected = cfg.tts.zipvoiceVoice == voice
+                        Surface(color = if (selected) palette.accent.copy(alpha = 0.11f) else Color.Transparent) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { vm.updateSettings { it.copy(tts = it.tts.copy(zipvoiceVoice = voice)) } }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    voiceDisplayName(voice),
+                                    fontSize = 14.sp,
+                                    color = if (selected) palette.accent else palette.ink,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (selected) {
+                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                        if (idx < state.zipvoiceVoices.lastIndex) {
                             HorizontalDivider(color = palette.border)
                         }
                     }

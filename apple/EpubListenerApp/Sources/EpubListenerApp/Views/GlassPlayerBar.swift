@@ -110,7 +110,7 @@ struct MiniPlayerBar: View {
     let onExpand: () -> Void
 
     var body: some View {
-        if let book = store.selectedBook, (store.isPlaying || store.isSynthesizing) {
+        if let book = store.selectedBook, (store.isPlaying || store.isSynthesizing || store.hasActiveSession) {
             let totalChapters = book.chapters.count
             let totalSentences = store.currentChapter?.sentences.count ?? 0
             let currentSentence = totalSentences > 0 ? Int(store.currentSentenceIndex) + 1 : 0
