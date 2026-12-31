@@ -18,9 +18,9 @@ extension Image {
     }
 }
 
-/// Adaptive dual-theme tokens:
-/// - Light (Birch Paper):   bg #FAF8F2, card #FFFFFF, accent #7A5D0F, text #23211B
-/// - Dark  (Midnight Pine): bg #0E1714, card #172420, accent #5FC79A, text #E3EEE8
+/// Adaptive classic Apple dual-theme tokens:
+/// - Light (White & Apple Blue): bg #F2F2F7, card #FFFFFF, accent #007AFF, text #1C1C1E
+/// - Dark  (Classic Apple Grey): bg #131314, card #1E1F20, accent #0A84FF, text #E5E5EA
 enum LGToken {
     private static func dynamicColor(light: (CGFloat, CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat, CGFloat)) -> Color {
         #if os(iOS)
@@ -38,96 +38,96 @@ enum LGToken {
     }
 
     // MARK: - Core Surfaces
-    /// Page canvas background (#FAF8F2 light / #0E1714 dark)
+    /// Page canvas background (#F2F2F7 light / #131314 dark)
     static let background = dynamicColor(
-        light: (250/255, 248/255, 242/255, 1.0),
-        dark:  (14/255,  23/255,  20/255,  1.0)
+        light: (242/255, 242/255, 247/255, 1.0),
+        dark:  (19/255,  19/255,  20/255,  1.0)
     )
 
-    /// Elevated card & grouped list surface (#FFFFFF light / #172420 dark)
+    /// Elevated card & grouped list surface (#FFFFFF light / #1E1F20 dark)
     static let card = dynamicColor(
         light: (1.0,    1.0,    1.0,    1.0),
-        dark:  (23/255, 36/255, 32/255, 1.0)
+        dark:  (30/255, 31/255, 32/255, 1.0)
     )
 
     /// Subtle secondary surface for pills & cover placeholders
     static let panel = dynamicColor(
-        light: (239/255, 234/255, 220/255, 1.0),
-        dark:  (28/255,  44/255,  39/255,  1.0)
+        light: (229/255, 229/255, 234/255, 1.0),
+        dark:  (44/255,  44/255,  46/255,  1.0)
     )
 
     // MARK: - Accent & Semantic
-    /// Brand accent (#7A5D0F light / #5FC79A dark)
+    /// Apple system blue (#007AFF light / #0A84FF dark)
     static let accent = dynamicColor(
-        light: (122/255, 93/255,  15/255,  1.0),
-        dark:  (95/255,  199/255, 154/255, 1.0)
+        light: (0/255,  122/255, 255/255, 1.0),
+        dark:  (10/255, 132/255, 255/255, 1.0)
     )
 
     static let accentSoft = dynamicColor(
-        light: (122/255, 93/255,  15/255,  0.10),
-        dark:  (95/255,  199/255, 154/255, 0.14)
+        light: (0/255,  122/255, 255/255, 0.10),
+        dark:  (10/255, 132/255, 255/255, 0.16)
     )
 
     static let accentHighlight = dynamicColor(
-        light: (122/255, 93/255,  15/255,  0.14),
-        dark:  (95/255,  199/255, 154/255, 0.18)
+        light: (0/255,  122/255, 255/255, 0.14),
+        dark:  (10/255, 132/255, 255/255, 0.20)
     )
 
     static let onAccent = dynamicColor(
-        light: (250/255, 248/255, 242/255, 1.0),
-        dark:  (14/255,  23/255,  20/255,  1.0)
+        light: (1.0, 1.0, 1.0, 1.0),
+        dark:  (1.0, 1.0, 1.0, 1.0)
     )
 
     static let statusReady = dynamicColor(
-        light: (46/255, 125/255, 79/255,  1.0),
-        dark:  (95/255, 199/255, 154/255, 1.0)
+        light: (52/255, 199/255, 89/255,  1.0),
+        dark:  (48/255, 209/255, 88/255,  1.0)
     )
 
     static let statusWarning = dynamicColor(
-        light: (180/255, 112/255, 20/255, 1.0),
-        dark:  (245/255, 190/255, 82/255, 1.0)
+        light: (255/255, 149/255, 0/255,   1.0),
+        dark:  (255/255, 159/255, 10/255,  1.0)
     )
 
     static let statusError = dynamicColor(
-        light: (184/255, 58/255,  52/255,  1.0),
-        dark:  (242/255, 139/255, 130/255, 1.0)
+        light: (255/255, 59/255,  48/255,  1.0),
+        dark:  (255/255, 69/255,  58/255,  1.0)
     )
 
-    // MARK: - Ink (#23211B light / #E3EEE8 dark)
+    // MARK: - Ink (#1C1C1E light / #E5E5EA dark)
     static let inkPrimary = dynamicColor(
-        light: (35/255,  33/255,  27/255,  1.0),
-        dark:  (227/255, 238/255, 232/255, 1.0)
+        light: (28/255,  28/255,  30/255,  1.0),
+        dark:  (229/255, 229/255, 234/255, 1.0)
     )
 
     static let inkSecondary = dynamicColor(
-        light: (35/255,  33/255,  27/255,  0.62),
-        dark:  (227/255, 238/255, 232/255, 0.65)
+        light: (28/255,  28/255,  30/255,  0.62),
+        dark:  (152/255, 152/255, 157/255, 1.0)
     )
 
     static let inkTertiary = dynamicColor(
-        light: (35/255,  33/255,  27/255,  0.45),
-        dark:  (227/255, 238/255, 232/255, 0.45)
+        light: (28/255,  28/255,  30/255,  0.42),
+        dark:  (114/255, 114/255, 120/255, 1.0)
     )
 
     // MARK: - Borders & Dividers
     static let cardSubtleBorder = dynamicColor(
-        light: (35/255,  33/255,  27/255,  0.08),
-        dark:  (227/255, 238/255, 232/255, 0.08)
+        light: (28/255,  28/255,  30/255,  0.08),
+        dark:  (255/255, 255/255, 255/255, 0.08)
     )
 
     static let hairlineDivider = dynamicColor(
-        light: (35/255,  33/255,  27/255,  0.08),
-        dark:  (227/255, 238/255, 232/255, 0.08)
+        light: (28/255,  28/255,  30/255,  0.08),
+        dark:  (255/255, 255/255, 255/255, 0.08)
     )
 
     static let highContrastStroke = dynamicColor(
-        light: (35/255,  33/255,  27/255,  0.28),
-        dark:  (227/255, 238/255, 232/255, 0.28)
+        light: (28/255,  28/255,  30/255,  0.28),
+        dark:  (255/255, 255/255, 255/255, 0.28)
     )
 
     static let statusPill = dynamicColor(
-        light: (35/255,  33/255,  27/255,  0.06),
-        dark:  (227/255, 238/255, 232/255, 0.09)
+        light: (28/255,  28/255,  30/255,  0.06),
+        dark:  (255/255, 255/255, 255/255, 0.09)
     )
 
     // MARK: - Radii (continuous)

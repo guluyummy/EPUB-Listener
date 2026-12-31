@@ -46,28 +46,28 @@ private data class AppPalette(
     val ready: Color,
 )
 
-private val BirchPaperPalette = AppPalette(
+private val AppleLightPalette = AppPalette(
     isDark = false,
-    bg = Color(0xFFFAF8F2),
+    bg = Color(0xFFF2F2F7),
     card = Color(0xFFFFFFFF),
-    accent = Color(0xFF7A5D0F),
-    onAccent = Color(0xFFFAF8F2),
-    ink = Color(0xFF23211B),
-    inkMuted = Color(0xFF23211B).copy(alpha = 0.58f),
-    border = Color(0xFF23211B).copy(alpha = 0.08f),
-    ready = Color(0xFF2E7D4F),
+    accent = Color(0xFF007AFF),
+    onAccent = Color(0xFFFFFFFF),
+    ink = Color(0xFF1C1C1E),
+    inkMuted = Color(0xFF1C1C1E).copy(alpha = 0.60f),
+    border = Color(0xFF1C1C1E).copy(alpha = 0.08f),
+    ready = Color(0xFF34C759),
 )
 
-private val MidnightPinePalette = AppPalette(
+private val AppleDarkGreyPalette = AppPalette(
     isDark = true,
-    bg = Color(0xFF0E1714),
-    card = Color(0xFF172420),
-    accent = Color(0xFF5FC79A),
-    onAccent = Color(0xFF0E1714),
-    ink = Color(0xFFE3EEE8),
-    inkMuted = Color(0xFFE3EEE8).copy(alpha = 0.62f),
-    border = Color(0xFFE3EEE8).copy(alpha = 0.08f),
-    ready = Color(0xFF5FC79A),
+    bg = Color(0xFF131314),
+    card = Color(0xFF1E1F20),
+    accent = Color(0xFF0A84FF),
+    onAccent = Color(0xFFFFFFFF),
+    ink = Color(0xFFE5E5EA),
+    inkMuted = Color(0xFF98989D),
+    border = Color(0xFFFFFFFF).copy(alpha = 0.08f),
+    ready = Color(0xFF30D158),
 )
 
 private fun voiceDisplayName(id: String): String = when (id) {
@@ -102,7 +102,7 @@ private fun EpubListenerAppShell(vm: LibraryViewModel = viewModel()) {
         AppearanceMode.LIGHT -> false
         AppearanceMode.DARK -> true
     }
-    val palette = if (isDark) MidnightPinePalette else BirchPaperPalette
+    val palette = if (isDark) AppleDarkGreyPalette else AppleLightPalette
 
     val colorScheme = if (isDark) {
         darkColorScheme(
