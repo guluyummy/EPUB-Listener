@@ -1,0 +1,373 @@
+package com.epublistener
+
+import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import uniffi.epub_core.AppSettings
+import uniffi.epub_core.Book
+import uniffi.epub_core.ChapterContent
+import uniffi.epub_core.EpubCoreEngine
+import uniffi.epub_core.PlaybackProgress
+import uniffi.epub_core.TtsConfig
+import uniffi.epub_core.TtsEngineMode
+import uniffi.epub_core.coreVersion
+import java.io.File
+import java.io.FileOutputStream
+
+data class UiState(
+    val bootMessage: String? = "正在初始化 Rust Core 与内置 Kokoro 模型…",
+    val coreVersion: String = "",
+    val books: List<Book> = emptyList(),
+    val selectedBook: Book? = null,
+    val chapter: ChapterContent? = null,
+    val chapterIndex: UInt = 0u,
+    val sentenceIndex: UInt = 0u,
+    val isPlaying: Boolean = false,
+    val isSynthesizing: Boolean = false,
+    val settings: AppSettings? = null,
+    val curatedVoices: List<String> = emptyList(),
+    val statusBanner: String? = null,
+    val errorMessage: String? = null,
+)
+
+class LibraryViewModel(application: Application) : AndroidViewModel(application) {
+    companion object {
+        init {
+            // Load ONNX Runtime & sherpa-onnx C-API before Rust epub_core so dlopen finds them instantly.
+            runCatching { System.loadLibrary("onnxruntime") }
+            runCatching { System.loadLibrary("sherpa-onnx-c-api") }
+            System.loadLibrary("epub_core")
+        }
+    }
+
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    private var engine: EpubCoreEngine? = null
+    private var playJob: Job? = null
+    private var hasPaused = false
+
+    private val audio = AudioPlayerManager(application) {
+        viewModelScope.launch(Dispatchers.Main) {
+            advanceNextSentence()
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            initializeApp()
+        }
+    }
+
+    private suspend fun initializeApp() = withContext(Dispatchers.IO) {
+        try {
+            val ctx = getApplication<Application>()
+            val kokoroDir = BundledModelInstaller.installIfNeeded(ctx) { done, total ->
+                _state.update { it.copy(bootMessage = "首次启动解压内置 Kokoro INT8 模型 ($done/$total)…") }
+            }
+
+            val dataDir = File(ctx.filesDir, "epub_listener_rust")
+            val eng = EpubCoreEngine(dataDir.absolutePath)
+            engine = eng
+
+            // Ensure bundled Kokoro INT8 directory is wired into Rust settings.
+            var cfg = eng.getSettings()
+            if (cfg.tts.kokoroModelDir.isBlank() || !File(cfg.tts.kokoroModelDir).exists()) {
+                val updatedTts: TtsConfig = cfg.tts.copy(
+                    mode = TtsEngineMode.OFFLINE_KOKORO,
+                    kokoroModelDir = kokoroDir.absolutePath,
+                    executionProvider = "cpu",
+                    numThreads = 4u,
+                )
+                cfg = cfg.copy(tts = updatedTts)
+                eng.saveSettings(cfg)
+            }
+
+            var books = eng.listBooks()
+            if (books.isEmpty()) {
+                runCatching { eng.importDemoBook() }
+                books = eng.listBooks()
+            }
+
+            val firstBook = books.firstOrNull()
+            val progress = firstBook?.let { eng.getProgress(it.id) }
+            val chIdx = progress?.chapterIndex ?: 0u
+            val sIdx = progress?.sentenceIndex ?: 0u
+            val chapter = firstBook?.let { runCatching { eng.loadChapter(it.id, chIdx) }.getOrNull() }
+
+            _state.update {
+                it.copy(
+                    bootMessage = null,
+                    coreVersion = coreVersion(),
+                    books = books,
+                    selectedBook = firstBook,
+                    chapter = chapter,
+                    chapterIndex = chIdx,
+                    sentenceIndex = sIdx,
+                    settings = cfg,
+                    curatedVoices = eng.curatedKokoroVoices(),
+                )
+            }
+        } catch (e: Exception) {
+            _state.update { it.copy(bootMessage = null, errorMessage = "初始化失败: ${e.message}") }
+        }
+    }
+
+    fun importDocument(uri: Uri) {
+        val eng = engine ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val ctx = getApplication<Application>()
+                val name = queryDisplayName(uri) ?: "imported.epub"
+                val tmp = File(ctx.cacheDir, name)
+                ctx.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(tmp).use { output -> input.copyTo(output) }
+                } ?: throw IllegalStateException("无法读取所选文件")
+
+                val book = eng.importBook(tmp.absolutePath)
+                tmp.delete()
+                val updatedBooks = eng.listBooks()
+                val chapter = eng.loadChapter(book.id, 0u)
+                _state.update {
+                    it.copy(
+                        books = updatedBooks,
+                        selectedBook = book,
+                        chapter = chapter,
+                        chapterIndex = 0u,
+                        sentenceIndex = 0u,
+                        statusBanner = "已导入《${book.title}》",
+                        errorMessage = null,
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(errorMessage = "导入失败: ${e.message}") }
+            }
+        }
+    }
+
+    fun openBook(book: Book) {
+        val eng = engine ?: return
+        stopPlayback()
+        viewModelScope.launch(Dispatchers.IO) {
+            val progress = eng.getProgress(book.id)
+            val chIdx = progress?.chapterIndex ?: 0u
+            val sIdx = progress?.sentenceIndex ?: 0u
+            val chapter = runCatching { eng.loadChapter(book.id, chIdx) }.getOrNull()
+            _state.update {
+                it.copy(
+                    selectedBook = book,
+                    chapter = chapter,
+                    chapterIndex = chIdx,
+                    sentenceIndex = sIdx,
+                    errorMessage = null,
+                )
+            }
+        }
+    }
+
+    fun selectChapter(index: UInt, autoPlay: Boolean = false) {
+        val eng = engine ?: return
+        val book = _state.value.selectedBook ?: return
+        stopPlayback()
+        viewModelScope.launch(Dispatchers.IO) {
+            val chapter = runCatching { eng.loadChapter(book.id, index) }.getOrNull()
+            _state.update {
+                it.copy(chapter = chapter, chapterIndex = index, sentenceIndex = 0u)
+            }
+            if (autoPlay && chapter != null && chapter.sentences.isNotEmpty()) {
+                withContext(Dispatchers.Main) { startCurrentSentence() }
+            }
+        }
+    }
+
+    fun jumpToSentence(index: UInt) {
+        hasPaused = false
+        _state.update { it.copy(sentenceIndex = index) }
+        saveCurrentProgress()
+        startCurrentSentence()
+    }
+
+    fun togglePlayPause() {
+        val cur = _state.value
+        if (cur.isPlaying) {
+            hasPaused = true
+            audio.pause()
+            _state.update { it.copy(isPlaying = false) }
+            saveCurrentProgress()
+        } else {
+            if (hasPaused && audio.resume()) {
+                hasPaused = false
+                _state.update { it.copy(isPlaying = true) }
+                return
+            }
+            startCurrentSentence()
+        }
+    }
+
+    fun previousSentence() {
+        val cur = _state.value
+        if (cur.sentenceIndex > 0u) {
+            jumpToSentence(cur.sentenceIndex - 1u)
+        } else if (cur.chapterIndex > 0u) {
+            selectChapter(cur.chapterIndex - 1u, autoPlay = cur.isPlaying)
+        }
+    }
+
+    fun nextSentence() {
+        val cur = _state.value
+        val total = cur.chapter?.sentences?.size?.toUInt() ?: 0u
+        if (cur.sentenceIndex + 1u < total) {
+            jumpToSentence(cur.sentenceIndex + 1u)
+        } else {
+            val totalChapters = cur.selectedBook?.chapters?.size?.toUInt() ?: 0u
+            if (cur.chapterIndex + 1u < totalChapters) {
+                selectChapter(cur.chapterIndex + 1u, autoPlay = true)
+            }
+        }
+    }
+
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        val eng = engine ?: return
+        val current = _state.value.settings ?: return
+        val updated = transform(current)
+        _state.update { it.copy(settings = updated) }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { eng.saveSettings(updated) }
+        }
+    }
+
+    fun testVoice() {
+        val eng = engine ?: return
+        val cfg = _state.value.settings ?: return
+        val sample = "你好，骁龙端侧 Kokoro 离线听书引擎已就绪。"
+        if (cfg.tts.mode == TtsEngineMode.SYSTEM) {
+            audio.speakSystem(sample, cfg.defaultSpeed)
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(isSynthesizing = true, errorMessage = null) }
+            val start = System.currentTimeMillis()
+            val result = withContext(Dispatchers.IO) {
+                runCatching { eng.synthesizeSentence(sample, cfg.defaultSpeed) }
+            }
+            val elapsed = System.currentTimeMillis() - start
+            _state.update { it.copy(isSynthesizing = false) }
+            result.onSuccess { wav ->
+                audio.playWavBytes(wav.audioBytes)
+                _state.update { it.copy(statusBanner = "Kokoro INT8 合成成功（${elapsed}ms · ${wav.sampleRate}Hz）") }
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun clearError() {
+        _state.update { it.copy(errorMessage = null) }
+    }
+
+    private fun stopPlayback() {
+        playJob?.cancel()
+        hasPaused = false
+        audio.stop()
+        _state.update { it.copy(isPlaying = false, isSynthesizing = false) }
+    }
+
+    private fun startCurrentSentence() {
+        val eng = engine ?: return
+        val cur = _state.value
+        val sentences = cur.chapter?.sentences ?: return
+        val idx = cur.sentenceIndex.toInt()
+        if (idx !in sentences.indices) return
+        val sentence = sentences[idx]
+        val cfg = cur.settings ?: return
+
+        playJob?.cancel()
+        hasPaused = false
+        _state.update { it.copy(isPlaying = true, errorMessage = null) }
+
+        if (cfg.tts.mode == TtsEngineMode.SYSTEM) {
+            audio.speakSystem(sentence, cfg.defaultSpeed)
+            return
+        }
+
+        playJob = viewModelScope.launch {
+            _state.update { it.copy(isSynthesizing = true) }
+            val res = withContext(Dispatchers.IO) {
+                runCatching { eng.synthesizeSentence(sentence, cfg.defaultSpeed) }
+            }
+            _state.update { it.copy(isSynthesizing = false) }
+            res.onSuccess { wav ->
+                audio.playWavBytes(wav.audioBytes)
+            }.onFailure { err ->
+                _state.update { it.copy(isPlaying = false, errorMessage = err.message) }
+            }
+        }
+    }
+
+    private fun advanceNextSentence() {
+        val cur = _state.value
+        if (!cur.isPlaying) return
+        val total = cur.chapter?.sentences?.size?.toUInt() ?: 0u
+        if (cur.sentenceIndex + 1u < total) {
+            _state.update { it.copy(sentenceIndex = it.sentenceIndex + 1u) }
+            saveCurrentProgress()
+            startCurrentSentence()
+        } else {
+            val totalChapters = cur.selectedBook?.chapters?.size?.toUInt() ?: 0u
+            if (cur.chapterIndex + 1u < totalChapters) {
+                selectChapter(cur.chapterIndex + 1u, autoPlay = true)
+            } else {
+                _state.update { it.copy(isPlaying = false) }
+                saveCurrentProgress()
+            }
+        }
+    }
+
+    private fun saveCurrentProgress() {
+        val eng = engine ?: return
+        val cur = _state.value
+        val book = cur.selectedBook ?: return
+        val speed = cur.settings?.defaultSpeed ?: 1.0f
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                eng.saveProgress(
+                    PlaybackProgress(
+                        bookId = book.id,
+                        chapterIndex = cur.chapterIndex,
+                        sentenceIndex = cur.sentenceIndex,
+                        speed = speed,
+                        speakerId = 0,
+                        updatedAtMs = 0L,
+                    )
+                )
+            }
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        val cursor = getApplication<Application>().contentResolver.query(uri, null, null, null, null)
+        return cursor?.use {
+            if (it.moveToFirst()) {
+                val idx = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) it.getString(idx) else null
+            } else {
+                null
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        audio.release()
+    }
+}

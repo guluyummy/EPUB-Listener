@@ -1,0 +1,504 @@
+import EpubCoreBindings
+import Foundation
+import SwiftUI
+
+/// Main view model bridging SwiftUI views (iOS & macOS) to Rust `EpubCoreEngine` (UniFFI),
+/// offline Kokoro CoreML (`KokoroCoreMLService` via FluidAudio), and native `AudioEnginePlayer`.
+@MainActor
+final class LibraryStore: ObservableObject {
+    @Published var books: [Book] = []
+    @Published var selectedBookId: String?
+    @Published var currentChapter: ChapterContent?
+    @Published var currentChapterIndex: UInt32 = 0
+    @Published var currentSentenceIndex: UInt32 = 0
+    @Published var isPlaying: Bool = false
+    @Published var isSynthesizing: Bool = false
+    @Published var isLoadingChapter: Bool = false
+    @Published var isKokoroBundled: Bool = false
+    @Published var curatedVoices: [String] = [
+        "zf_001", "zf_002", "zf_003", "zf_004", "zf_005",
+        "zm_009", "zm_010", "zm_011", "af_maple", "af_sol",
+    ]
+    @Published var settings: AppSettings = AppSettings(
+        fontSize: 17.0,
+        readerMode: true,
+        defaultSpeed: 1.0,
+        tts: TtsConfig(
+            mode: .offlineKokoro,
+            provider: .openAi,
+            baseUrl: "https://api.openai.com/v1/audio/speech",
+            apiKey: "",
+            model: "tts-1",
+            voice: "alloy",
+            kokoroModelDir: "",
+            kokoroVoice: "zf_001",
+            executionProvider: "coreml-ane",
+            numThreads: 4,
+            denoiseLevel: .light
+        )
+    )
+    @Published var statusBanner: String?
+    @Published var errorMessage: String?
+    @Published var coverCache: [String: PlatformImage] = [:]
+
+    let coreVersion: String
+    private let engine: EpubCoreEngine?
+    private let audio = AudioEnginePlayer()
+    private let kokoroCoreML = KokoroCoreMLService()
+    private var playbackGeneration: UInt64 = 0
+    private var hasPausedPlayback = false
+    private var prefetchTask: Task<Void, Never>?
+    private var prefetchCache: [String: Data] = [:]
+
+    var selectedBook: Book? {
+        books.first { $0.id == selectedBookId }
+    }
+
+    init() {
+        self.coreVersion = EpubCoreBindings.coreVersion()
+        let baseDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let dataDir = baseDir.appendingPathComponent("EpubListenerRust", isDirectory: true)
+        do {
+            let eng = try EpubCoreEngine(dataDir: dataDir.path)
+            self.engine = eng
+            self.books = eng.listBooks()
+            self.settings = eng.getSettings()
+            self.curatedVoices = eng.curatedKokoroVoices()
+            self.audio.setSpeed(self.settings.defaultSpeed)
+
+            if self.books.isEmpty, let demo = try? eng.importDemoBook() {
+                self.books = eng.listBooks()
+                self.selectedBookId = demo.id
+                Task { await self.openBook(demo) }
+            } else if let first = self.books.first {
+                self.selectedBookId = first.id
+                Task { await self.openBook(first) }
+            }
+
+            for book in self.books where book.hasCover {
+                self.loadCoverAsync(bookId: book.id)
+            }
+        } catch {
+            self.engine = nil
+            self.errorMessage = "初始化 Rust 引擎失败: \(error.localizedDescription)"
+        }
+
+        Task {
+            let bundled = await kokoroCoreML.isBundledModelAvailable
+            await MainActor.run {
+                self.isKokoroBundled = bundled
+            }
+            if bundled && settings.tts.mode == .offlineKokoro {
+                try? await kokoroCoreML.prepareIfNeeded(voice: settings.tts.kokoroVoice)
+            }
+        }
+
+        audio.onSentenceFinished = { [weak self] in
+            self?.advanceToNextSentence()
+        }
+        audio.onRemoteTogglePlayPause = { [weak self] in
+            self?.togglePlayPause()
+        }
+        audio.onRemoteNext = { [weak self] in
+            self?.nextSentence()
+        }
+        audio.onRemotePrevious = { [weak self] in
+            self?.previousSentence()
+        }
+    }
+
+    func importBook(from url: URL) {
+        guard let engine else { return }
+        errorMessage = nil
+        Task.detached(priority: .userInitiated) {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessed {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+            do {
+                let book = try engine.importBook(sourcePath: url.path)
+                let updated = engine.listBooks()
+                await MainActor.run {
+                    self.books = updated
+                    self.selectedBookId = book.id
+                    self.statusBanner = "已导入《\(book.title)》（\(book.chapters.count) 章）"
+                    if book.hasCover {
+                        self.loadCoverAsync(bookId: book.id)
+                    }
+                    Task { await self.openBook(book) }
+                }
+            } catch {
+                await MainActor.run {
+                    self.errorMessage = "导入失败: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func importDemoBook() {
+        guard let engine else { return }
+        errorMessage = nil
+        Task.detached(priority: .userInitiated) {
+            do {
+                let book = try engine.importDemoBook()
+                let updated = engine.listBooks()
+                await MainActor.run {
+                    self.books = updated
+                    self.selectedBookId = book.id
+                    Task { await self.openBook(book) }
+                }
+            } catch {
+                await MainActor.run {
+                    self.errorMessage = "加载示例书失败: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func removeBook(_ book: Book) {
+        guard let engine else { return }
+        if selectedBookId == book.id {
+            stopPlayback()
+            currentChapter = nil
+            selectedBookId = nil
+        }
+        do {
+            try engine.removeBook(bookId: book.id)
+            books = engine.listBooks()
+            coverCache.removeValue(forKey: book.id)
+            if selectedBookId == nil, let next = books.first {
+                selectedBookId = next.id
+                Task { await openBook(next) }
+            }
+        } catch {
+            errorMessage = "删除失败: \(error.localizedDescription)"
+        }
+    }
+
+    func openBook(_ book: Book) async {
+        guard let engine else { return }
+        stopPlayback()
+        selectedBookId = book.id
+        isLoadingChapter = true
+        errorMessage = nil
+
+        let progress = engine.getProgress(bookId: book.id)
+        let targetChapter = progress?.chapterIndex ?? 0
+        let targetSentence = progress?.sentenceIndex ?? 0
+        if let speed = progress?.speed {
+            settings.defaultSpeed = speed
+            audio.setSpeed(speed)
+        }
+
+        await loadChapter(bookId: book.id, chapterIndex: targetChapter, sentenceIndex: targetSentence, autoPlay: false)
+    }
+
+    func selectChapter(_ index: UInt32, autoPlay: Bool = false) {
+        guard let bookId = selectedBookId else { return }
+        stopPlayback()
+        Task {
+            await loadChapter(bookId: bookId, chapterIndex: index, sentenceIndex: 0, autoPlay: autoPlay)
+        }
+    }
+
+    private func loadChapter(bookId: String, chapterIndex: UInt32, sentenceIndex: UInt32, autoPlay: Bool) async {
+        guard let engine else { return }
+        isLoadingChapter = true
+        prefetchCache.removeAll()
+        let content: Result<ChapterContent, Error> = await Task.detached(priority: .userInitiated) {
+            Result { try engine.loadChapter(bookId: bookId, chapterIndex: chapterIndex) }
+        }.value
+
+        isLoadingChapter = false
+        switch content {
+        case .success(let chapter):
+            currentChapter = chapter
+            currentChapterIndex = chapterIndex
+            let maxSentence = chapter.sentences.isEmpty ? 0 : UInt32(chapter.sentences.count - 1)
+            currentSentenceIndex = min(sentenceIndex, maxSentence)
+            persistProgress()
+            if autoPlay && !chapter.sentences.isEmpty {
+                startPlayingCurrentSentence()
+            }
+        case .failure(let err):
+            errorMessage = "加载章节失败: \(err.localizedDescription)"
+        }
+    }
+
+    func togglePlayPause() {
+        if isPlaying {
+            isPlaying = false
+            hasPausedPlayback = true
+            audio.pause()
+            updateNowPlaying()
+            persistProgress()
+        } else {
+            if hasPausedPlayback && audio.resume() {
+                hasPausedPlayback = false
+                isPlaying = true
+                updateNowPlaying()
+                return
+            }
+            guard let chapter = currentChapter, !chapter.sentences.isEmpty else { return }
+            startPlayingCurrentSentence()
+        }
+    }
+
+    func jumpToSentence(_ index: UInt32) {
+        guard let chapter = currentChapter, Int(index) < chapter.sentences.count else { return }
+        hasPausedPlayback = false
+        currentSentenceIndex = index
+        persistProgress()
+        startPlayingCurrentSentence()
+    }
+
+    func previousSentence() {
+        hasPausedPlayback = false
+        if currentSentenceIndex > 0 {
+            jumpToSentence(currentSentenceIndex - 1)
+        } else if currentChapterIndex > 0 {
+            selectChapter(currentChapterIndex - 1, autoPlay: isPlaying)
+        }
+    }
+
+    func nextSentence() {
+        hasPausedPlayback = false
+        guard let chapter = currentChapter else { return }
+        if Int(currentSentenceIndex) + 1 < chapter.sentences.count {
+            jumpToSentence(currentSentenceIndex + 1)
+        } else if let book = selectedBook, Int(currentChapterIndex) + 1 < book.chapters.count {
+            selectChapter(currentChapterIndex + 1, autoPlay: true)
+        }
+    }
+
+    func setSpeed(_ speed: Float) {
+        settings.defaultSpeed = speed
+        audio.setSpeed(speed)
+        saveSettings()
+        persistProgress()
+        if isPlaying && settings.tts.mode == .system {
+            startPlayingCurrentSentence()
+        }
+    }
+
+    func toggleReaderMode() {
+        settings.readerMode.toggle()
+        saveSettings()
+    }
+
+    func saveSettings() {
+        guard let engine else { return }
+        do {
+            try engine.saveSettings(settings: settings)
+        } catch {
+            errorMessage = "保存设置失败: \(error.localizedDescription)"
+        }
+    }
+
+    func testVoice() {
+        let sample = "你好，内置 Kokoro CoreML 离线语音引擎已就绪。"
+        if settings.tts.mode == .system {
+            audio.speakSystem(text: sample, speed: settings.defaultSpeed)
+            statusBanner = "正在使用系统语音试听"
+            return
+        }
+        isSynthesizing = true
+        let mode = settings.tts.mode
+        let voice = settings.tts.kokoroVoice
+        let speed = settings.defaultSpeed
+        let start = Date()
+
+        Task {
+            do {
+                let data = try await synthesizeAudioBytes(text: sample, mode: mode, voice: voice, speed: speed)
+                let ms = Int(Date().timeIntervalSince(start) * 1000)
+                await MainActor.run {
+                    self.isSynthesizing = false
+                    do {
+                        try self.audio.playAudioData(data, speed: 1.0)
+                        let label = mode == .offlineKokoro ? "Kokoro CoreML" : "在线 API"
+                        self.statusBanner = "\(label) 试听成功（耗时 \(ms)ms）"
+                    } catch {
+                        self.errorMessage = "音频播放失败: \(error.localizedDescription)"
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    self.isSynthesizing = false
+                    self.errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func stopPlayback() {
+        playbackGeneration &+= 1
+        hasPausedPlayback = false
+        prefetchTask?.cancel()
+        isPlaying = false
+        isSynthesizing = false
+        audio.stop()
+        updateNowPlaying()
+    }
+
+    private func synthesizeAudioBytes(text: String, mode: TtsEngineMode, voice: String, speed: Float) async throws -> Data {
+        switch mode {
+        case .offlineKokoro:
+            return try await kokoroCoreML.synthesize(text: text, voice: voice, speed: speed)
+        case .onlineApi:
+            guard let engine else {
+                throw NSError(domain: "LibraryStore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Rust 引擎未初始化"])
+            }
+            return try await Task.detached(priority: .userInitiated) {
+                let res = try engine.synthesizeSentence(text: text, speed: speed)
+                return Data(res.audioBytes)
+            }.value
+        case .system:
+            throw NSError(domain: "LibraryStore", code: -2, userInfo: [NSLocalizedDescriptionKey: "系统语音模式不走 WAV 合成"])
+        }
+    }
+
+    private func startPlayingCurrentSentence() {
+        guard let chapter = currentChapter,
+              Int(currentSentenceIndex) < chapter.sentences.count else {
+            return
+        }
+
+        playbackGeneration &+= 1
+        hasPausedPlayback = false
+        let gen = playbackGeneration
+        let sentence = chapter.sentences[Int(currentSentenceIndex)]
+        let mode = settings.tts.mode
+        let voice = settings.tts.kokoroVoice
+        let speed = settings.defaultSpeed
+        isPlaying = true
+        errorMessage = nil
+        updateNowPlaying()
+
+        if mode == .system {
+            audio.speakSystem(text: sentence, speed: speed)
+            return
+        }
+
+        evictStalePrefetchCache()
+        let cacheKey = "\(currentChapterIndex):\(currentSentenceIndex):\(voice):\(speed)"
+        if let cached = prefetchCache.removeValue(forKey: cacheKey) {
+            do {
+                try audio.playAudioData(cached, speed: 1.0)
+                schedulePrefetchNext(gen: gen)
+                return
+            } catch {
+                // Fall through to fresh synthesis.
+            }
+        }
+
+        isSynthesizing = true
+        Task {
+            do {
+                let data = try await synthesizeAudioBytes(text: sentence, mode: mode, voice: voice, speed: speed)
+                await MainActor.run {
+                    guard self.playbackGeneration == gen else { return }
+                    self.isSynthesizing = false
+                    do {
+                        try self.audio.playAudioData(data, speed: 1.0)
+                        self.schedulePrefetchNext(gen: gen)
+                    } catch {
+                        self.isPlaying = false
+                        self.errorMessage = "播放合成音频失败: \(error.localizedDescription)"
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    guard self.playbackGeneration == gen else { return }
+                    self.isSynthesizing = false
+                    self.isPlaying = false
+                    self.errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func evictStalePrefetchCache() {
+        let voice = settings.tts.kokoroVoice
+        let speed = settings.defaultSpeed
+        let keepKeys: Set<String> = [
+            "\(currentChapterIndex):\(currentSentenceIndex):\(voice):\(speed)",
+            "\(currentChapterIndex):\(currentSentenceIndex + 1):\(voice):\(speed)",
+            "\(currentChapterIndex):\(currentSentenceIndex + 2):\(voice):\(speed)",
+        ]
+        prefetchCache = prefetchCache.filter { keepKeys.contains($0.key) }
+    }
+
+    private func schedulePrefetchNext(gen: UInt64) {
+        let mode = settings.tts.mode
+        guard mode != .system,
+              let chapter = currentChapter else { return }
+        let nextIdx = Int(currentSentenceIndex) + 1
+        guard nextIdx < chapter.sentences.count else { return }
+        let voice = settings.tts.kokoroVoice
+        let speed = settings.defaultSpeed
+        let nextKey = "\(currentChapterIndex):\(nextIdx):\(voice):\(speed)"
+        if prefetchCache[nextKey] != nil { return }
+        let nextText = chapter.sentences[nextIdx]
+
+        prefetchTask?.cancel()
+        prefetchTask = Task {
+            if let data = try? await synthesizeAudioBytes(text: nextText, mode: mode, voice: voice, speed: speed) {
+                await MainActor.run {
+                    guard self.playbackGeneration == gen else { return }
+                    self.prefetchCache[nextKey] = data
+                }
+            }
+        }
+    }
+
+    private func advanceToNextSentence() {
+        guard isPlaying, let chapter = currentChapter else { return }
+        if Int(currentSentenceIndex) + 1 < chapter.sentences.count {
+            currentSentenceIndex += 1
+            persistProgress()
+            startPlayingCurrentSentence()
+        } else if let book = selectedBook, Int(currentChapterIndex) + 1 < book.chapters.count {
+            selectChapter(currentChapterIndex + 1, autoPlay: true)
+        } else {
+            isPlaying = false
+            hasPausedPlayback = false
+            updateNowPlaying()
+            persistProgress()
+        }
+    }
+
+    private func persistProgress() {
+        guard let engine, let bookId = selectedBookId else { return }
+        let progress = PlaybackProgress(
+            bookId: bookId,
+            chapterIndex: currentChapterIndex,
+            sentenceIndex: currentSentenceIndex,
+            speed: settings.defaultSpeed,
+            speakerId: 0,
+            updatedAtMs: 0
+        )
+        try? engine.saveProgress(progress: progress)
+    }
+
+    private func updateNowPlaying() {
+        guard let book = selectedBook else { return }
+        let chapterTitle = currentChapter?.title ?? book.title
+        audio.updateNowPlaying(bookTitle: book.title, chapterTitle: chapterTitle, isPlaying: isPlaying)
+    }
+
+    private func loadCoverAsync(bookId: String) {
+        guard let engine, coverCache[bookId] == nil else { return }
+        Task.detached(priority: .utility) {
+            if let bytes = try? engine.getBookCover(bookId: bookId),
+               let img = PlatformImage(data: Data(bytes)) {
+                await MainActor.run {
+                    self.coverCache[bookId] = img
+                }
+            }
+        }
+    }
+}

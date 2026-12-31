@@ -1,0 +1,4 @@
+module epub_coreFFI {
+    header "epub_coreFFI.h"
+    export *
+}
