@@ -1,8 +1,8 @@
 import Foundation
 
-/// Lightweight US-English word-to-IPA converter backed by Kokoro v1.1's `lexicon-us-en.txt`.
-/// Converts English words inside Chinese or pure-English sentences into exact Kokoro IPA
-/// tokens so the bundled `ANE-zh` CoreML model natively speaks Chinese & English in one voice.
+/// Lightweight US-English word-to-IPA converter backed by Kokoro v1.1's `lexicon-us-en.txt`
+/// with camelCase splitting, acronym spelling, inflection fallbacks, and a rule-based G2P
+/// fallback so NO English word is ever skipped or passed as raw unmapped ASCII.
 final class EnglishLexiconG2P: @unchecked Sendable {
     private var lexicon: [String: String]?
 
@@ -27,7 +27,6 @@ final class EnglishLexiconG2P: @unchecked Sendable {
                     guard let spaceIdx = line.firstIndex(of: " ") else { return }
                     let word = String(line[..<spaceIdx]).lowercased()
                     let rawPhonemes = line[line.index(after: spaceIdx)...]
-                    // Strip internal phoneme spaces so KokoroAneVocab maps each IPA scalar cleanly.
                     let compact = rawPhonemes.filter { $0 != " " && $0 != "\r" }
                     if !word.isEmpty && !compact.isEmpty && map[word] == nil {
                         map[word] = String(compact)
@@ -39,18 +38,19 @@ final class EnglishLexiconG2P: @unchecked Sendable {
         return map
     }
 
-    /// Replace English words with their Kokoro IPA equivalents while preserving Chinese text & punctuation.
+    /// Replace all English words with exact Kokoro IPA equivalents while preserving Chinese text & punctuation.
     func phonemizeEnglishWords(in text: String) -> String {
         guard text.unicodeScalars.contains(where: { ($0.value >= 65 && $0.value <= 90) || ($0.value >= 97 && $0.value <= 122) }) else {
             return text
         }
 
         let dict = loadLexiconIfNeeded()
-        guard !dict.isEmpty else { return text }
 
+        // Normalize ASCII slash between letters (e.g. "P/E", "EV/EBITDA") to space so it
+        // does not collide with Kokoro's Bopomofo word separator `/`.
         let chars = Array(text)
         var out = ""
-        out.reserveCapacity(text.count + 32)
+        out.reserveCapacity(text.count + 48)
 
         var i = 0
         while i < chars.count {
@@ -60,8 +60,8 @@ final class EnglishLexiconG2P: @unchecked Sendable {
                 while i < chars.count && (isAsciiLetter(chars[i]) || (chars[i] == "'" && i + 1 < chars.count && isAsciiLetter(chars[i + 1]))) {
                     i += 1
                 }
-                let word = String(chars[start..<i])
-                let ipa = lookup(word: word, dict: dict)
+                let rawWord = String(chars[start..<i])
+                let ipa = phonemizeToken(rawWord, dict: dict)
 
                 if let prev = out.last, !prev.isWhitespace && !isPunctuation(prev) {
                     out.append(" ")
@@ -70,6 +70,9 @@ final class EnglishLexiconG2P: @unchecked Sendable {
                 if i < chars.count && !chars[i].isWhitespace && !isPunctuation(chars[i]) {
                     out.append(" ")
                 }
+            } else if chars[i] == "/" && i > 0 && i + 1 < chars.count && isAsciiLetter(chars[i - 1]) && isAsciiLetter(chars[i + 1]) {
+                out.append(" ")
+                i += 1
             } else {
                 out.append(chars[i])
                 i += 1
@@ -78,23 +81,52 @@ final class EnglishLexiconG2P: @unchecked Sendable {
         return out
     }
 
-    private func lookup(word: String, dict: [String: String]) -> String {
+    private func phonemizeToken(_ word: String, dict: [String: String]) -> String {
         let lower = word.lowercased()
 
-        // Spell out short all-caps acronyms (e.g. AI, API, CPU, GPU, TTS) unless common words like "I" / "A".
-        let isAllCaps = word.count >= 2 && word.count <= 5 && word.allSatisfy { $0.isASCII && $0.isUppercase }
-        if isAllCaps, dict[lower] == nil {
-            return spellAcronym(lower)
-        }
-
+        // 1. Direct lexicon hit (unless it's a known short all-caps acronym not meant as a word).
         if let hit = dict[lower] {
             return hit
         }
 
-        // Common English inflection fallbacks (possessives, plurals, past tense).
+        // 2. All-caps acronym (e.g. EBITDA, ROIC, WACC, CAGR, DCF, IPO, API, AI, CPU, GPU, PE).
+        let isAllCaps = word.count >= 2 && word.count <= 8 && word.allSatisfy { $0.isASCII && $0.isUppercase }
+        if isAllCaps {
+            return spellAcronym(lower)
+        }
+
+        // 3. Split camelCase / PascalCase compounds (e.g. ChatGPT -> Chat + GPT, MacBook -> Mac + Book, iPhone -> i + Phone).
+        let parts = splitCamelCase(word)
+        if parts.count > 1 {
+            return parts.map { lookupSingle($0, dict: dict) }.joined(separator: " ")
+        }
+
+        return lookupSingle(word, dict: dict)
+    }
+
+    private func lookupSingle(_ word: String, dict: [String: String]) -> String {
+        let lower = word.lowercased()
+        if let hit = dict[lower] { return hit }
+
+        let isAllCaps = word.count >= 2 && word.count <= 8 && word.allSatisfy { $0.isASCII && $0.isUppercase }
+        if isAllCaps { return spellAcronym(lower) }
+
+        if word.count == 1, let ch = lower.first, let ipa = Self.letterIPA[ch] {
+            return ipa
+        }
+
+        // Inflection fallbacks
         if lower.hasSuffix("'s") {
             let stem = String(lower.dropLast(2))
             if let hit = dict[stem] { return hit + "z" }
+        }
+        if lower.hasSuffix("ies") && lower.count > 4 {
+            let stem = String(lower.dropLast(3)) + "y"
+            if let hit = dict[stem] { return hit + "z" }
+        }
+        if lower.hasSuffix("es") && lower.count > 3 {
+            let stem = String(lower.dropLast(2))
+            if let hit = dict[stem] { return hit + "ɪz" }
         }
         if lower.hasSuffix("s") && lower.count > 2 {
             let stem = String(lower.dropLast())
@@ -103,16 +135,117 @@ final class EnglishLexiconG2P: @unchecked Sendable {
         if lower.hasSuffix("ed") && lower.count > 3 {
             let stem = String(lower.dropLast(2))
             if let hit = dict[stem] { return hit + "d" }
+            if let hit = dict[stem + "e"] { return hit + "d" }
         }
         if lower.hasSuffix("ing") && lower.count > 4 {
             let stem = String(lower.dropLast(3))
             if let hit = dict[stem] { return hit + "ɪŋ" }
+            if let hit = dict[stem + "e"] { return hit + "ɪŋ" }
+        }
+        if lower.hasSuffix("ly") && lower.count > 4 {
+            let stem = String(lower.dropLast(2))
+            if let hit = dict[stem] { return hit + "li" }
         }
 
-        if word.count <= 5 {
-            return spellAcronym(lower)
+        // Rule-based English grapheme-to-IPA fallback for OOV proper nouns & technical terms
+        // (e.g. Damodaran, Buffett, Sideloadly) — guarantees valid Kokoro IPA output.
+        return ruleBasedEnglishIPA(lower)
+    }
+
+    private func splitCamelCase(_ word: String) -> [String] {
+        let chars = Array(word)
+        guard chars.count >= 2 else { return [word] }
+        var parts: [String] = []
+        var cur = String(chars[0])
+        for i in 1..<chars.count {
+            let prev = chars[i - 1]
+            let ch = chars[i]
+            let nextIsLower = (i + 1 < chars.count) && chars[i + 1].isLowercase
+            let splitHere = (prev.isLowercase && ch.isUppercase)
+                || (prev.isUppercase && ch.isUppercase && nextIsLower)
+            if splitHere {
+                parts.append(cur)
+                cur = String(ch)
+            } else {
+                cur.append(ch)
+            }
         }
-        return lower
+        if !cur.isEmpty { parts.append(cur) }
+        return parts
+    }
+
+    private func ruleBasedEnglishIPA(_ lower: String) -> String {
+        let chars = Array(lower)
+        var out = "ˈ"
+        var i = 0
+        while i < chars.count {
+            let rem = chars.count - i
+            if rem >= 4 && String(chars[i..<(i + 4)]) == "tion" {
+                out.append("ʃən"); i += 4; continue
+            }
+            if rem >= 4 && String(chars[i..<(i + 4)]) == "sion" {
+                out.append("ʒən"); i += 4; continue
+            }
+            if rem >= 2 {
+                let pair = String(chars[i..<(i + 2)])
+                switch pair {
+                case "sh": out.append("ʃ"); i += 2; continue
+                case "ch": out.append("ʧ"); i += 2; continue
+                case "th": out.append("θ"); i += 2; continue
+                case "ph": out.append("f"); i += 2; continue
+                case "ng": out.append("ŋ"); i += 2; continue
+                case "ck": out.append("k"); i += 2; continue
+                case "qu": out.append("kw"); i += 2; continue
+                case "ee", "ea": out.append("i"); i += 2; continue
+                case "oo": out.append("u"); i += 2; continue
+                case "ou", "ow": out.append("W"); i += 2; continue
+                case "oi", "oy": out.append("Y"); i += 2; continue
+                case "ai", "ay": out.append("A"); i += 2; continue
+                case "ar": out.append("ɑɹ"); i += 2; continue
+                case "er", "ir", "ur": out.append("ɜɹ"); i += 2; continue
+                case "or": out.append("ɔɹ"); i += 2; continue
+                default: break
+                }
+            }
+            switch chars[i] {
+            case "a": out.append("æ")
+            case "b": out.append("b")
+            case "c":
+                let next = i + 1 < chars.count ? chars[i + 1] : " "
+                out.append((next == "e" || next == "i" || next == "y") ? "s" : "k")
+            case "d": out.append("d")
+            case "e":
+                if i == chars.count - 1 && chars.count > 2 {
+                    // silent trailing 'e'
+                } else {
+                    out.append("ɛ")
+                }
+            case "f": out.append("f")
+            case "g": out.append("ɡ")
+            case "h": out.append("h")
+            case "i": out.append("ɪ")
+            case "j": out.append("ʤ")
+            case "k": out.append("k")
+            case "l": out.append("l")
+            case "m": out.append("m")
+            case "n": out.append("n")
+            case "o": out.append("O")
+            case "p": out.append("p")
+            case "q": out.append("k")
+            case "r": out.append("ɹ")
+            case "s": out.append("s")
+            case "t": out.append("t")
+            case "u": out.append("ʌ")
+            case "v": out.append("v")
+            case "w": out.append("w")
+            case "x": out.append("ks")
+            case "y": out.append(i == 0 ? "j" : "i")
+            case "z": out.append("z")
+            default: break
+            }
+            i += 1
+        }
+        return out
     }
 
     private func spellAcronym(_ lower: String) -> String {

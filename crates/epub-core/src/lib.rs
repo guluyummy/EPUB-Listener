@@ -191,11 +191,16 @@ mod tests {
     fn sentence_splitter_merges_short_and_splits_long() {
         let sample = "第一章开始了。风吹过山谷，带来松针的清香，远处的钟声缓缓回荡在夜色之中，旅人停下脚步凝望山顶的微光。";
         let sentences = split_sentences_preview(sample.to_string());
-        assert!(!sentences.is_empty());
-        assert!(sentences.iter().all(|s| s.chars().count() <= 60));
-        let joined: String = sentences.concat();
-        assert!(joined.contains("第一章开始了"));
-        assert!(joined.contains("凝望山顶的微光"));
+        // Short paragraphs (< 180 chars) stay intact as a single cohesive paragraph.
+        assert_eq!(sentences.len(), 1);
+        assert!(sentences[0].contains("第一章开始了"));
+        assert!(sentences[0].contains("凝望山顶的微光"));
+
+        // Very long paragraphs (> 220 chars) split cleanly into <= 220-char sub-paragraphs.
+        let long_para = "清晨的薄雾笼罩着山谷，松林深处传来清脆的鸟鸣。".repeat(15);
+        let chunks = split_sentences_preview(long_para);
+        assert!(chunks.len() >= 2);
+        assert!(chunks.iter().all(|s| s.chars().count() <= 220));
     }
 
     #[test]

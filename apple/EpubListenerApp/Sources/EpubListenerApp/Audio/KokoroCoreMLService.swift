@@ -83,7 +83,10 @@ actor KokoroCoreMLService {
             )
         }
         let targetVoice = voice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "zf_001" : voice
-        let bilingualInput = englishG2P.phonemizeEnglishWords(in: text)
+        // Normalize Chinese numbers/currencies BEFORE inserting English IPA so Nemo TN
+        // does not alter IPA stress/vowel symbols.
+        let tnNormalized = NemoTextNormalizer.normalize(text, language: .mandarin)
+        let bilingualInput = englishG2P.phonemizeEnglishWords(in: tnNormalized)
         return try await mgr.synthesize(text: bilingualInput, voice: targetVoice, speed: max(0.5, min(2.0, speed)))
     }
 }
