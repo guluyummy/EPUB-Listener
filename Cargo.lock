@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "epub-core"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "encoding_rs",
  "libc",
@@ -1419,7 +1419,7 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "uniffi",
 ]

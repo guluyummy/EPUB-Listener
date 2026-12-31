@@ -4,7 +4,7 @@
 
 **支持格式**：EPUB / TXT / HTML
 
-> **当前版本**：v0.2.0（Rust Core + 原生双端重构版）
+> **当前版本**：v0.3.0（Rust Core + 原生双端重构版）
 > **客户端形态**：共享 Rust 核心（`epub-core`）+ SwiftUI（iOS 17+ / macOS）+ Jetpack Compose（Android ARM64）
 > **安装包**：iOS 未签名 `EpubListener-iOS.ipa`（**97 MB**）/ Android `epub_listener_rust_snapdragon_arm64.apk`（**171 MB**）
 
