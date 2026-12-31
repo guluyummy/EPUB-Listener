@@ -106,6 +106,20 @@ struct ContentView: View {
                 .padding(.horizontal, 16)
             }
         }
+        #if os(iOS)
+        .sheet(isPresented: $showImporter) {
+            DocumentPicker(
+                onPick: { url in
+                    showImporter = false
+                    store.importBook(from: url)
+                },
+                onCancel: {
+                    showImporter = false
+                }
+            )
+            .ignoresSafeArea()
+        }
+        #else
         .fileImporter(
             isPresented: $showImporter,
             allowedContentTypes: Self.supportedImportTypes,
@@ -120,6 +134,7 @@ struct ContentView: View {
                 store.errorMessage = "选择文件失败: \(error.localizedDescription)"
             }
         }
+        #endif
         .onOpenURL { url in
             store.importBook(from: url)
         }
