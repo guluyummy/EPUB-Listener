@@ -40,13 +40,14 @@ class AudioPlayerManager(
         }
     }
 
-    fun playWavBytes(wavBytes: ByteArray) {
+    fun playWavBytes(wavBytes: ByteArray, playbackRate: Float = 1.0f) {
         stopInternal()
         isPaused = false
         val tmp = File(context.cacheDir, "kokoro_${UUID.randomUUID()}.wav")
         tmp.writeBytes(wavBytes)
         activeTempFile = tmp
 
+        val clampedRate = playbackRate.coerceIn(0.5f, 2.5f)
         val player = MediaPlayer().apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
@@ -60,6 +61,11 @@ class AudioPlayerManager(
                 if (!isPaused) onSentenceFinished()
             }
             prepare()
+            if (kotlin.math.abs(clampedRate - 1.0f) >= 0.01f) {
+                runCatching {
+                    playbackParams = playbackParams.setSpeed(clampedRate)
+                }
+            }
             start()
         }
         mediaPlayer = player

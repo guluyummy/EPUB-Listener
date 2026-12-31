@@ -259,6 +259,16 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private fun splitSpeed(mode: TtsEngineMode, requested: Float): Pair<Float, Float> {
+        return if ((mode == TtsEngineMode.OFFLINE_KOKORO || mode == TtsEngineMode.OFFLINE_MATCHA) &&
+            (requested > 1.15f || requested < 0.85f)
+        ) {
+            1.0f to requested.coerceIn(0.5f, 2.5f)
+        } else {
+            requested to 1.0f
+        }
+    }
+
     fun testVoice() {
         val eng = engine ?: return
         val cfg = _state.value.settings ?: return
@@ -267,16 +277,15 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             audio.speakSystem(sample, cfg.defaultSpeed)
             return
         }
+        val (synthSpeed, playbackRate) = splitSpeed(cfg.tts.mode, cfg.defaultSpeed)
         viewModelScope.launch {
             _state.update { it.copy(isSynthesizing = true, errorMessage = null) }
-            val start = System.currentTimeMillis()
             val result = withContext(Dispatchers.IO) {
-                runCatching { eng.synthesizeSentence(sample, cfg.defaultSpeed) }
+                runCatching { eng.synthesizeSentence(sample, synthSpeed) }
             }
-            val elapsed = System.currentTimeMillis() - start
             _state.update { it.copy(isSynthesizing = false) }
             result.onSuccess { wav ->
-                audio.playWavBytes(wav.audioBytes)
+                audio.playWavBytes(wav.audioBytes, playbackRate)
                 _state.update { it.copy(statusBanner = "正在播放测试音频") }
             }.onFailure { err ->
                 _state.update { it.copy(errorMessage = err.message) }
@@ -351,14 +360,15 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             return
         }
 
+        val (synthSpeed, playbackRate) = splitSpeed(cfg.tts.mode, cfg.defaultSpeed)
         playJob = viewModelScope.launch {
             _state.update { it.copy(isSynthesizing = true) }
             val res = withContext(Dispatchers.IO) {
-                runCatching { eng.synthesizeSentence(sentence, cfg.defaultSpeed) }
+                runCatching { eng.synthesizeSentence(sentence, synthSpeed) }
             }
             _state.update { it.copy(isSynthesizing = false) }
             res.onSuccess { wav ->
-                audio.playWavBytes(wav.audioBytes)
+                audio.playWavBytes(wav.audioBytes, playbackRate)
             }.onFailure { err ->
                 _state.update { it.copy(isPlaying = false, errorMessage = err.message) }
             }

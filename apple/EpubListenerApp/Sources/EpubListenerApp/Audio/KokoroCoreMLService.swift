@@ -185,6 +185,12 @@ actor KokoroCoreMLService {
                         refined.append(SubChunk(text: p, pauseSeconds: 0.08))
                     }
                     seg = ""
+                } else if c == " " && seg.count >= 34 {
+                    let p = seg.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !p.isEmpty {
+                        refined.append(SubChunk(text: p, pauseSeconds: 0.04))
+                    }
+                    seg = ""
                 } else if seg.count >= maxChars {
                     let nextIsAscii = (j + 1 < sChars.count) && sChars[j + 1].isASCII && sChars[j + 1].isLetter
                     if !nextIsAscii {

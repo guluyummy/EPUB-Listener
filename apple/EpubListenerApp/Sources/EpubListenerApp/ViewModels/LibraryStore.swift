@@ -396,6 +396,22 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    /// Keep neural TTS (Kokoro / Matcha) at natural 1.0x articulation when user selects
+    /// fast (>= 1.2x) or very slow (< 0.85x) speed so dense English IPA phonemes never
+    /// collapse to 1-frame (25 ms) duration and get swallowed; apply the playback rate cleanly
+    /// in AVAudioUnitTimePitch instead.
+    private func splitSpeed(for mode: TtsEngineMode, requested: Float) -> (synthSpeed: Float, playbackRate: Float) {
+        switch mode {
+        case .offlineKokoro, .offlineMatcha:
+            if requested > 1.15 || requested < 0.85 {
+                return (1.0, max(0.5, min(2.5, requested)))
+            }
+            return (requested, 1.0)
+        case .onlineApi, .system:
+            return (requested, 1.0)
+        }
+    }
+
     func testVoice() {
         let sample = "你好，听书语音已就绪。"
         if settings.tts.mode == .system {
@@ -406,15 +422,15 @@ final class LibraryStore: ObservableObject {
         isSynthesizing = true
         let mode = settings.tts.mode
         let voice = settings.tts.kokoroVoice
-        let speed = settings.defaultSpeed
+        let (synthSpeed, playbackRate) = splitSpeed(for: mode, requested: settings.defaultSpeed)
 
         Task {
             do {
-                let data = try await synthesizeAudioBytes(text: sample, mode: mode, voice: voice, speed: speed)
+                let data = try await synthesizeAudioBytes(text: sample, mode: mode, voice: voice, speed: synthSpeed)
                 await MainActor.run {
                     self.isSynthesizing = false
                     do {
-                        try self.audio.playAudioData(data, speed: 1.0)
+                        try self.audio.playAudioData(data, speed: playbackRate)
                         self.statusBanner = "正在播放测试音频"
                     } catch {
                         self.errorMessage = "音频播放失败: \(error.localizedDescription)"
@@ -478,6 +494,7 @@ final class LibraryStore: ObservableObject {
         let mode = settings.tts.mode
         let voice = settings.tts.kokoroVoice
         let speed = settings.defaultSpeed
+        let (synthSpeed, playbackRate) = splitSpeed(for: mode, requested: speed)
         isPlaying = true
         hasActiveSession = true
         errorMessage = nil
@@ -489,10 +506,10 @@ final class LibraryStore: ObservableObject {
         }
 
         evictStalePrefetchCache()
-        let cacheKey = "\(currentChapterIndex):\(currentSentenceIndex):\(voice):\(speed)"
+        let cacheKey = "\(currentChapterIndex):\(currentSentenceIndex):\(mode):\(voice):\(synthSpeed)"
         if let cached = prefetchCache.removeValue(forKey: cacheKey) {
             do {
-                try audio.playAudioData(cached, speed: 1.0)
+                try audio.playAudioData(cached, speed: playbackRate)
                 schedulePrefetchNext(gen: gen)
                 return
             } catch {
@@ -503,12 +520,12 @@ final class LibraryStore: ObservableObject {
         isSynthesizing = true
         Task {
             do {
-                let data = try await synthesizeAudioBytes(text: sentence, mode: mode, voice: voice, speed: speed)
+                let data = try await synthesizeAudioBytes(text: sentence, mode: mode, voice: voice, speed: synthSpeed)
                 await MainActor.run {
                     guard self.playbackGeneration == gen else { return }
                     self.isSynthesizing = false
                     do {
-                        try self.audio.playAudioData(data, speed: 1.0)
+                        try self.audio.playAudioData(data, speed: playbackRate)
                         self.schedulePrefetchNext(gen: gen)
                     } catch {
                         self.isPlaying = false
@@ -527,13 +544,14 @@ final class LibraryStore: ObservableObject {
     }
 
     private func evictStalePrefetchCache() {
+        let mode = settings.tts.mode
         let voice = settings.tts.kokoroVoice
-        let speed = settings.defaultSpeed
+        let (synthSpeed, _) = splitSpeed(for: mode, requested: settings.defaultSpeed)
         let keepKeys: Set<String> = [
-            "\(currentChapterIndex):\(currentSentenceIndex):\(voice):\(speed)",
-            "\(currentChapterIndex):\(currentSentenceIndex + 1):\(voice):\(speed)",
-            "\(currentChapterIndex):\(currentSentenceIndex + 2):\(voice):\(speed)",
-            "\(currentChapterIndex):\(currentSentenceIndex + 3):\(voice):\(speed)",
+            "\(currentChapterIndex):\(currentSentenceIndex):\(mode):\(voice):\(synthSpeed)",
+            "\(currentChapterIndex):\(currentSentenceIndex + 1):\(mode):\(voice):\(synthSpeed)",
+            "\(currentChapterIndex):\(currentSentenceIndex + 2):\(mode):\(voice):\(synthSpeed)",
+            "\(currentChapterIndex):\(currentSentenceIndex + 3):\(mode):\(voice):\(synthSpeed)",
         ]
         prefetchCache = prefetchCache.filter { keepKeys.contains($0.key) }
     }
@@ -549,14 +567,14 @@ final class LibraryStore: ObservableObject {
               count > 0 else { return }
 
         let voice = settings.tts.kokoroVoice
-        let speed = settings.defaultSpeed
+        let (synthSpeed, _) = splitSpeed(for: mode, requested: settings.defaultSpeed)
         let chapterIdx = currentChapterIndex
         let endIndex = min(startIndex + count, chapter.sentences.count)
         guard startIndex < endIndex else { return }
 
         var targets: [(String, String)] = []
         for idx in startIndex..<endIndex {
-            let key = "\(chapterIdx):\(idx):\(voice):\(speed)"
+            let key = "\(chapterIdx):\(idx):\(mode):\(voice):\(synthSpeed)"
             if prefetchCache[key] == nil {
                 targets.append((key, chapter.sentences[idx]))
             }
@@ -567,7 +585,7 @@ final class LibraryStore: ObservableObject {
         prefetchTask = Task(priority: .utility) {
             for (key, text) in targets {
                 if Task.isCancelled { return }
-                if let data = try? await synthesizeAudioBytes(text: text, mode: mode, voice: voice, speed: speed) {
+                if let data = try? await synthesizeAudioBytes(text: text, mode: mode, voice: voice, speed: synthSpeed) {
                     if Task.isCancelled { return }
                     await MainActor.run {
                         guard self.playbackGeneration == gen else { return }

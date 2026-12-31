@@ -45,6 +45,7 @@ final class AudioEnginePlayer: NSObject, AVSpeechSynthesizerDelegate, @unchecked
     private func setupAudioEngine() {
         engine.attach(playerNode)
         engine.attach(timePitch)
+        timePitch.overlap = 12.0
         timePitch.bypass = true
         engine.connect(playerNode, to: engine.mainMixerNode, format: nil)
         connectedThroughTimePitch = false
