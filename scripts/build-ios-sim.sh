@@ -77,6 +77,11 @@ cp "$ROOT_DIR/target/aarch64-apple-ios-sim/release/libepub_core.dylib" "$APP_BUN
 install_name_tool -id "@rpath/libepub_core.dylib" "$APP_BUNDLE/Frameworks/libepub_core.dylib"
 codesign --force --sign - "$APP_BUNDLE/Frameworks/libepub_core.dylib"
 
+SWIFT_SOURCES=()
+while IFS= read -r file; do
+  SWIFT_SOURCES+=("$file")
+done < <(find "$APPLE_DIR/Sources/EpubListenerApp" -name "*.swift" | sort)
+
 xcrun --sdk iphonesimulator swiftc \
   -target "$TARGET_TRIPLE" \
   -sdk "$IOS_SDK" \
@@ -113,16 +118,7 @@ xcrun --sdk iphonesimulator swiftc \
   -framework SystemConfiguration \
   -framework UniformTypeIdentifiers \
   -o "$APP_BUNDLE/EpubListenerApp" \
-  "$APPLE_DIR/Sources/EpubListenerApp/EpubListenerApp.swift" \
-  "$APPLE_DIR/Sources/EpubListenerApp/Design/LiquidGlassTokens.swift" \
-  "$APPLE_DIR/Sources/EpubListenerApp/Audio/AudioEnginePlayer.swift" \
-  "$APPLE_DIR/Sources/EpubListenerApp/Audio/KokoroCoreMLService.swift" \
-  "$APPLE_DIR/Sources/EpubListenerApp/ViewModels/LibraryStore.swift" \
-  "$APPLE_DIR/Sources/EpubListenerApp/Views/BookshelfSidebar.swift" \
-  "$APPLE_DIR/Sources/EpubListenerApp/Views/ReaderView.swift" \
-  "$APPLE_DIR/Sources/EpubListenerApp/Views/GlassPlayerBar.swift" \
-  "$APPLE_DIR/Sources/EpubListenerApp/Views/SettingsView.swift" \
-  "$APPLE_DIR/Sources/EpubListenerApp/Views/ContentView.swift"
+  "${SWIFT_SOURCES[@]}"
 
 echo "[5/6] Bundling Kokoro CoreML (ANE-zh) models & Info.plist..."
 if [ -d "$ROOT_DIR/models/kokoro-ios-coreml/kokoro-82m-coreml" ]; then
