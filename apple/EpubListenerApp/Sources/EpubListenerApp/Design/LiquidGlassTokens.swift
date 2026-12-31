@@ -18,33 +18,117 @@ extension Image {
     }
 }
 
-/// Birch Paper palette + Liquid Glass converged geometry tokens.
-/// - Background: #FAF8F2
-/// - Surface/Panel: #EFEADC
-/// - Accent: #7A5D0F
-/// - Body Ink: #23211B
+/// Adaptive dual-theme tokens:
+/// - Light (Birch Paper):   bg #FAF8F2, card #FFFFFF, accent #7A5D0F, text #23211B
+/// - Dark  (Midnight Pine): bg #0E1714, card #172420, accent #5FC79A, text #E3EEE8
 enum LGToken {
-    // MARK: - Birch Paper Palette
-    static let background = Color(red: 250.0 / 255.0, green: 248.0 / 255.0, blue: 242.0 / 255.0) // #FAF8F2
-    static let panel = Color(red: 239.0 / 255.0, green: 234.0 / 255.0, blue: 220.0 / 255.0)      // #EFEADC
-    static let accent = Color(red: 122.0 / 255.0, green: 93.0 / 255.0, blue: 15.0 / 255.0)       // #7A5D0F
-    static let accentSoft = Color(red: 122.0 / 255.0, green: 93.0 / 255.0, blue: 15.0 / 255.0).opacity(0.12)
-    static let accentHighlight = Color(red: 122.0 / 255.0, green: 93.0 / 255.0, blue: 15.0 / 255.0).opacity(0.16)
-    static let statusReady = Color(red: 46.0 / 255.0, green: 125.0 / 255.0, blue: 79.0 / 255.0)
-    static let statusWarning = Color(red: 180.0 / 255.0, green: 112.0 / 255.0, blue: 20.0 / 255.0)
-    static let statusError = Color(red: 184.0 / 255.0, green: 58.0 / 255.0, blue: 52.0 / 255.0)
+    private static func dynamicColor(light: (CGFloat, CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat, CGFloat)) -> Color {
+        #if os(iOS)
+        return Color(uiColor: UIColor { traits in
+            let c = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: c.0, green: c.1, blue: c.2, alpha: c.3)
+        })
+        #else
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let c = isDark ? dark : light
+            return NSColor(red: c.0, green: c.1, blue: c.2, alpha: c.3)
+        })
+        #endif
+    }
 
-    // MARK: - Ink
-    static let inkPrimary = Color(red: 35.0 / 255.0, green: 33.0 / 255.0, blue: 27.0 / 255.0)     // #23211B
-    static let inkSecondary = Color(red: 35.0 / 255.0, green: 33.0 / 255.0, blue: 27.0 / 255.0).opacity(0.64)
-    static let inkTertiary = Color(red: 35.0 / 255.0, green: 33.0 / 255.0, blue: 27.0 / 255.0).opacity(0.46)
-    static let onAccent = Color(red: 250.0 / 255.0, green: 248.0 / 255.0, blue: 242.0 / 255.0)
+    // MARK: - Core Surfaces
+    /// Page canvas background (#FAF8F2 light / #0E1714 dark)
+    static let background = dynamicColor(
+        light: (250/255, 248/255, 242/255, 1.0),
+        dark:  (14/255,  23/255,  20/255,  1.0)
+    )
+
+    /// Elevated card & grouped list surface (#FFFFFF light / #172420 dark)
+    static let card = dynamicColor(
+        light: (1.0,    1.0,    1.0,    1.0),
+        dark:  (23/255, 36/255, 32/255, 1.0)
+    )
+
+    /// Subtle secondary surface for pills & cover placeholders
+    static let panel = dynamicColor(
+        light: (239/255, 234/255, 220/255, 1.0),
+        dark:  (28/255,  44/255,  39/255,  1.0)
+    )
+
+    // MARK: - Accent & Semantic
+    /// Brand accent (#7A5D0F light / #5FC79A dark)
+    static let accent = dynamicColor(
+        light: (122/255, 93/255,  15/255,  1.0),
+        dark:  (95/255,  199/255, 154/255, 1.0)
+    )
+
+    static let accentSoft = dynamicColor(
+        light: (122/255, 93/255,  15/255,  0.10),
+        dark:  (95/255,  199/255, 154/255, 0.14)
+    )
+
+    static let accentHighlight = dynamicColor(
+        light: (122/255, 93/255,  15/255,  0.14),
+        dark:  (95/255,  199/255, 154/255, 0.18)
+    )
+
+    static let onAccent = dynamicColor(
+        light: (250/255, 248/255, 242/255, 1.0),
+        dark:  (14/255,  23/255,  20/255,  1.0)
+    )
+
+    static let statusReady = dynamicColor(
+        light: (46/255, 125/255, 79/255,  1.0),
+        dark:  (95/255, 199/255, 154/255, 1.0)
+    )
+
+    static let statusWarning = dynamicColor(
+        light: (180/255, 112/255, 20/255, 1.0),
+        dark:  (245/255, 190/255, 82/255, 1.0)
+    )
+
+    static let statusError = dynamicColor(
+        light: (184/255, 58/255,  52/255,  1.0),
+        dark:  (242/255, 139/255, 130/255, 1.0)
+    )
+
+    // MARK: - Ink (#23211B light / #E3EEE8 dark)
+    static let inkPrimary = dynamicColor(
+        light: (35/255,  33/255,  27/255,  1.0),
+        dark:  (227/255, 238/255, 232/255, 1.0)
+    )
+
+    static let inkSecondary = dynamicColor(
+        light: (35/255,  33/255,  27/255,  0.62),
+        dark:  (227/255, 238/255, 232/255, 0.65)
+    )
+
+    static let inkTertiary = dynamicColor(
+        light: (35/255,  33/255,  27/255,  0.45),
+        dark:  (227/255, 238/255, 232/255, 0.45)
+    )
 
     // MARK: - Borders & Dividers
-    static let cardSubtleBorder = Color(red: 35.0 / 255.0, green: 33.0 / 255.0, blue: 27.0 / 255.0).opacity(0.09)
-    static let hairlineDivider = Color(red: 35.0 / 255.0, green: 33.0 / 255.0, blue: 27.0 / 255.0).opacity(0.09)
-    static let highContrastStroke = Color(red: 35.0 / 255.0, green: 33.0 / 255.0, blue: 27.0 / 255.0).opacity(0.28)
-    static let statusPill = Color(red: 35.0 / 255.0, green: 33.0 / 255.0, blue: 27.0 / 255.0).opacity(0.07)
+    static let cardSubtleBorder = dynamicColor(
+        light: (35/255,  33/255,  27/255,  0.08),
+        dark:  (227/255, 238/255, 232/255, 0.08)
+    )
+
+    static let hairlineDivider = dynamicColor(
+        light: (35/255,  33/255,  27/255,  0.08),
+        dark:  (227/255, 238/255, 232/255, 0.08)
+    )
+
+    static let highContrastStroke = dynamicColor(
+        light: (35/255,  33/255,  27/255,  0.28),
+        dark:  (227/255, 238/255, 232/255, 0.28)
+    )
+
+    static let statusPill = dynamicColor(
+        light: (35/255,  33/255,  27/255,  0.06),
+        dark:  (227/255, 238/255, 232/255, 0.09)
+    )
 
     // MARK: - Radii (continuous)
     static let radiusXs: CGFloat = 8
@@ -95,7 +179,6 @@ struct LiquidGlassGroup<Content: View>: View {
     }
 }
 
-/// 4-state Liquid Glass surface modifier tuned for Birch Paper light surfaces.
 struct LiquidGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -158,8 +241,8 @@ struct LiquidGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
 extension View {
     func liquidGlassSurface<S: InsettableShape>(
         in shape: S,
-        tint: Color = LGToken.panel.opacity(0.65),
-        solidFallback: Color = LGToken.panel,
+        tint: Color = LGToken.card.opacity(0.65),
+        solidFallback: Color = LGToken.card,
         interactive: Bool = false
     ) -> some View {
         modifier(
@@ -188,7 +271,6 @@ private struct GlassPressButtonStyle: ButtonStyle {
     }
 }
 
-/// Primary accent button in Birch Paper style.
 struct PrimaryGlassButton: View {
     @State private var isHovering = false
 
@@ -230,7 +312,6 @@ struct PrimaryGlassButton: View {
     }
 }
 
-/// Circular icon button (accent-filled when prominent, warm paper glass when secondary).
 struct CircularGlassIconButton: View {
     @State private var isHovering = false
 
@@ -264,13 +345,13 @@ struct CircularGlassIconButton: View {
                     if prominent {
                         Circle().fill(LGToken.accent)
                     } else {
-                        Circle().fill(LGToken.panel.opacity(isHovering ? 0.95 : 0.72))
+                        Circle().fill(LGToken.card.opacity(isHovering ? 0.98 : 0.80))
                     }
                 }
                 .liquidGlassSurface(
                     in: Circle(),
-                    tint: prominent ? LGToken.accent.opacity(0.25) : LGToken.panel.opacity(0.35),
-                    solidFallback: prominent ? LGToken.accent : LGToken.panel,
+                    tint: prominent ? LGToken.accent.opacity(0.25) : LGToken.card.opacity(0.35),
+                    solidFallback: prominent ? LGToken.accent : LGToken.card,
                     interactive: true
                 )
         }
@@ -289,7 +370,7 @@ struct HairlineDivider: View {
     }
 }
 
-/// Single-layer warm Birch Paper panel card for reading content (No Glass-on-Glass).
+/// Single-layer elevated card (`#FFFFFF` in Birch Paper, `#172420` in Midnight Pine) with clear contrast against page background.
 struct PaperPanelCard<Content: View>: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -304,7 +385,7 @@ struct PaperPanelCard<Content: View>: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content()
-            .background(shape.fill(LGToken.panel))
+            .background(shape.fill(LGToken.card))
             .overlay(
                 shape.strokeBorder(
                     contrast == .increased ? LGToken.highContrastStroke : LGToken.cardSubtleBorder,
@@ -314,7 +395,7 @@ struct PaperPanelCard<Content: View>: View {
     }
 }
 
-/// Shared clean voice display names (no technical codes or parentheses).
+/// Clean voice display names (no technical codes or parentheses).
 enum VoiceLabel {
     static func displayName(_ id: String) -> String {
         switch id {

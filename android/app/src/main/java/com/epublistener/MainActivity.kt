@@ -7,11 +7,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
@@ -21,21 +23,52 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import uniffi.epub_core.AppearanceMode
 import uniffi.epub_core.TtsEngineMode
 
-private val BirchBg = Color(0xFFFAF8F2)
-private val BirchPanel = Color(0xFFEFEADC)
-private val BirchAccent = Color(0xFF7A5D0F)
-private val BirchInk = Color(0xFF23211B)
-private val BirchInkMuted = Color(0xFF23211B).copy(alpha = 0.62f)
-private val BirchBorder = Color(0xFF23211B).copy(alpha = 0.09f)
-private val BirchReady = Color(0xFF2E7D4F)
+private data class AppPalette(
+    val isDark: Boolean,
+    val bg: Color,
+    val card: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val ink: Color,
+    val inkMuted: Color,
+    val border: Color,
+    val ready: Color,
+)
+
+private val BirchPaperPalette = AppPalette(
+    isDark = false,
+    bg = Color(0xFFFAF8F2),
+    card = Color(0xFFFFFFFF),
+    accent = Color(0xFF7A5D0F),
+    onAccent = Color(0xFFFAF8F2),
+    ink = Color(0xFF23211B),
+    inkMuted = Color(0xFF23211B).copy(alpha = 0.58f),
+    border = Color(0xFF23211B).copy(alpha = 0.08f),
+    ready = Color(0xFF2E7D4F),
+)
+
+private val MidnightPinePalette = AppPalette(
+    isDark = true,
+    bg = Color(0xFF0E1714),
+    card = Color(0xFF172420),
+    accent = Color(0xFF5FC79A),
+    onAccent = Color(0xFF0E1714),
+    ink = Color(0xFFE3EEE8),
+    inkMuted = Color(0xFFE3EEE8).copy(alpha = 0.62f),
+    border = Color(0xFFE3EEE8).copy(alpha = 0.08f),
+    ready = Color(0xFF5FC79A),
+)
 
 private fun voiceDisplayName(id: String): String = when (id) {
     "zf_001" -> "中文女声 01"
@@ -55,34 +88,62 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            val birchScheme = lightColorScheme(
-                primary = BirchAccent,
-                onPrimary = BirchBg,
-                primaryContainer = BirchAccent.copy(alpha = 0.14f),
-                onPrimaryContainer = BirchAccent,
-                secondary = BirchAccent,
-                background = BirchBg,
-                onBackground = BirchInk,
-                surface = BirchBg,
-                onSurface = BirchInk,
-                surfaceVariant = BirchPanel,
-                surfaceContainer = BirchPanel,
-                surfaceContainerLow = BirchPanel,
-                surfaceContainerHigh = BirchPanel,
-                onSurfaceVariant = BirchInkMuted,
-                outlineVariant = BirchBorder,
-            )
-            MaterialTheme(colorScheme = birchScheme) {
-                EpubListenerRoot()
-            }
+            EpubListenerAppShell()
         }
+    }
+}
+
+@Composable
+private fun EpubListenerAppShell(vm: LibraryViewModel = viewModel()) {
+    val state by vm.state.collectAsState()
+    val systemDark = isSystemInDarkTheme()
+    val isDark = when (state.settings?.appearance ?: AppearanceMode.SYSTEM) {
+        AppearanceMode.SYSTEM -> systemDark
+        AppearanceMode.LIGHT -> false
+        AppearanceMode.DARK -> true
+    }
+    val palette = if (isDark) MidnightPinePalette else BirchPaperPalette
+
+    val colorScheme = if (isDark) {
+        darkColorScheme(
+            primary = palette.accent,
+            onPrimary = palette.onAccent,
+            primaryContainer = palette.accent.copy(alpha = 0.16f),
+            onPrimaryContainer = palette.accent,
+            secondary = palette.accent,
+            background = palette.bg,
+            onBackground = palette.ink,
+            surface = palette.bg,
+            onSurface = palette.ink,
+            surfaceContainer = palette.card,
+            onSurfaceVariant = palette.inkMuted,
+            outlineVariant = palette.border,
+        )
+    } else {
+        lightColorScheme(
+            primary = palette.accent,
+            onPrimary = palette.onAccent,
+            primaryContainer = palette.accent.copy(alpha = 0.12f),
+            onPrimaryContainer = palette.accent,
+            secondary = palette.accent,
+            background = palette.bg,
+            onBackground = palette.ink,
+            surface = palette.bg,
+            onSurface = palette.ink,
+            surfaceContainer = palette.card,
+            onSurfaceVariant = palette.inkMuted,
+            outlineVariant = palette.border,
+        )
+    }
+
+    MaterialTheme(colorScheme = colorScheme) {
+        EpubListenerRoot(vm = vm, state = state, palette = palette)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EpubListenerRoot(vm: LibraryViewModel = viewModel()) {
-    val state by vm.state.collectAsState()
+private fun EpubListenerRoot(vm: LibraryViewModel, state: UiState, palette: AppPalette) {
     var tab by remember { mutableIntStateOf(0) }
     var showFullPlayer by remember { mutableStateOf(false) }
     var showChapters by remember { mutableStateOf(false) }
@@ -92,15 +153,15 @@ private fun EpubListenerRoot(vm: LibraryViewModel = viewModel()) {
     }
 
     if (state.bootMessage != null) {
-        Surface(modifier = Modifier.fillMaxSize(), color = BirchBg) {
+        Surface(modifier = Modifier.fillMaxSize(), color = palette.bg) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(32.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                CircularProgressIndicator(color = BirchAccent)
+                CircularProgressIndicator(color = palette.accent)
                 Spacer(Modifier.height(16.dp))
-                Text(state.bootMessage ?: "", color = BirchInk, style = MaterialTheme.typography.bodyMedium)
+                Text(state.bootMessage ?: "", color = palette.ink, style = MaterialTheme.typography.bodyMedium)
             }
         }
         return
@@ -109,19 +170,20 @@ private fun EpubListenerRoot(vm: LibraryViewModel = viewModel()) {
     if (showFullPlayer) {
         FullPlayerScreen(
             state = state,
+            palette = palette,
             vm = vm,
             onClose = { showFullPlayer = false },
             onShowChapters = { showChapters = true },
         )
     } else {
         Scaffold(
-            containerColor = BirchBg,
+            containerColor = palette.bg,
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = BirchBg,
-                        titleContentColor = BirchInk,
-                        actionIconContentColor = BirchInk,
+                        containerColor = palette.bg,
+                        titleContentColor = palette.ink,
+                        actionIconContentColor = palette.ink,
                     ),
                     title = {
                         Text(
@@ -145,11 +207,12 @@ private fun EpubListenerRoot(vm: LibraryViewModel = viewModel()) {
                     if (state.selectedBook != null && (state.isPlaying || state.isSynthesizing)) {
                         MiniPlayerBar(
                             state = state,
+                            palette = palette,
                             onTogglePlay = vm::togglePlayPause,
                             onExpand = { showFullPlayer = true },
                         )
                     }
-                    NavigationBar(containerColor = BirchPanel) {
+                    NavigationBar(containerColor = palette.card) {
                         NavigationBarItem(
                             selected = tab == 0,
                             onClick = { tab = 0 },
@@ -182,13 +245,14 @@ private fun EpubListenerRoot(vm: LibraryViewModel = viewModel()) {
                 if (tab == 0) {
                     BookshelfTab(
                         state = state,
+                        palette = palette,
                         onOpen = { book ->
                             vm.openBook(book)
                             showFullPlayer = true
                         },
                     )
                 } else {
-                    SettingsTab(state = state, vm = vm)
+                    SettingsTab(state = state, palette = palette, vm = vm)
                 }
             }
         }
@@ -198,28 +262,28 @@ private fun EpubListenerRoot(vm: LibraryViewModel = viewModel()) {
         val chapters = state.selectedBook?.chapters.orEmpty()
         ModalBottomSheet(
             onDismissRequest = { showChapters = false },
-            containerColor = BirchBg,
+            containerColor = palette.bg,
         ) {
-            Text("章节目录", modifier = Modifier.padding(16.dp), fontWeight = FontWeight.SemiBold, color = BirchInk)
+            Text("章节目录", modifier = Modifier.padding(16.dp), fontWeight = FontWeight.SemiBold, color = palette.ink)
             LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
                 items(chapters) { ch ->
                     val active = ch.index == state.chapterIndex
                     ListItem(
                         colors = ListItemDefaults.colors(
-                            containerColor = if (active) BirchAccent.copy(alpha = 0.12f) else Color.Transparent,
+                            containerColor = if (active) palette.accent.copy(alpha = 0.12f) else Color.Transparent,
                         ),
                         headlineContent = {
                             Text(
                                 ch.title,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                color = if (active) BirchAccent else BirchInk,
+                                color = if (active) palette.accent else palette.ink,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                             )
                         },
                         trailingContent = {
                             if (active) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = BirchAccent)
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = palette.accent)
                             }
                         },
                         modifier = Modifier.clickable {
@@ -236,6 +300,7 @@ private fun EpubListenerRoot(vm: LibraryViewModel = viewModel()) {
 @Composable
 private fun MiniPlayerBar(
     state: UiState,
+    palette: AppPalette,
     onTogglePlay: () -> Unit,
     onExpand: () -> Unit,
 ) {
@@ -251,9 +316,9 @@ private fun MiniPlayerBar(
     }
 
     Surface(
-        color = BirchPanel,
+        color = palette.card,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(0.5.dp, BirchBorder),
+        border = BorderStroke(0.5.dp, palette.border),
         shadowElevation = 2.dp,
         modifier = Modifier
             .fillMaxWidth()
@@ -270,21 +335,21 @@ private fun MiniPlayerBar(
                         book.title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = BirchInk,
+                        color = palette.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = BirchInkMuted,
+                        color = palette.inkMuted,
                         maxLines = 1,
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 if (state.isSynthesizing) {
                     CircularProgressIndicator(
-                        color = BirchAccent,
+                        color = palette.accent,
                         modifier = Modifier.size(32.dp),
                         strokeWidth = 2.5.dp,
                     )
@@ -292,8 +357,8 @@ private fun MiniPlayerBar(
                     FilledIconButton(
                         onClick = onTogglePlay,
                         colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = BirchAccent,
-                            contentColor = BirchBg,
+                            containerColor = palette.accent,
+                            contentColor = palette.onAccent,
                         ),
                     ) {
                         Icon(
@@ -305,8 +370,8 @@ private fun MiniPlayerBar(
             }
             LinearProgressIndicator(
                 progress = { progress },
-                color = BirchAccent,
-                trackColor = BirchInk.copy(alpha = 0.08f),
+                color = palette.accent,
+                trackColor = palette.ink.copy(alpha = 0.08f),
                 modifier = Modifier.fillMaxWidth().height(2.5.dp),
             )
         }
@@ -314,7 +379,7 @@ private fun MiniPlayerBar(
 }
 
 @Composable
-private fun BookshelfTab(state: UiState, onOpen: (uniffi.epub_core.Book) -> Unit) {
+private fun BookshelfTab(state: UiState, palette: AppPalette, onOpen: (uniffi.epub_core.Book) -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -328,15 +393,15 @@ private fun BookshelfTab(state: UiState, onOpen: (uniffi.epub_core.Book) -> Unit
             }
             Card(
                 onClick = { onOpen(book) },
-                colors = CardDefaults.cardColors(containerColor = BirchPanel),
-                border = BorderStroke(0.5.dp, BirchBorder),
+                colors = CardDefaults.cardColors(containerColor = palette.card),
+                border = BorderStroke(0.5.dp, palette.border),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         book.title,
                         style = MaterialTheme.typography.titleMedium,
-                        color = BirchInk,
+                        color = palette.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -344,7 +409,7 @@ private fun BookshelfTab(state: UiState, onOpen: (uniffi.epub_core.Book) -> Unit
                     Text(
                         subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = BirchInkMuted,
+                        color = palette.inkMuted,
                     )
                 }
             }
@@ -356,6 +421,7 @@ private fun BookshelfTab(state: UiState, onOpen: (uniffi.epub_core.Book) -> Unit
 @Composable
 private fun FullPlayerScreen(
     state: UiState,
+    palette: AppPalette,
     vm: LibraryViewModel,
     onClose: () -> Unit,
     onShowChapters: () -> Unit,
@@ -371,14 +437,14 @@ private fun FullPlayerScreen(
     }
 
     Scaffold(
-        containerColor = BirchBg,
+        containerColor = palette.bg,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = BirchBg,
-                    titleContentColor = BirchInk,
-                    navigationIconContentColor = BirchInk,
-                    actionIconContentColor = BirchInk,
+                    containerColor = palette.bg,
+                    titleContentColor = palette.ink,
+                    navigationIconContentColor = palette.ink,
+                    actionIconContentColor = palette.ink,
                 ),
                 navigationIcon = {
                     IconButton(onClick = onClose) {
@@ -398,7 +464,7 @@ private fun FullPlayerScreen(
                             Text(
                                 chTitle,
                                 fontSize = 12.sp,
-                                color = BirchInkMuted,
+                                color = palette.inkMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -413,7 +479,7 @@ private fun FullPlayerScreen(
             )
         },
         bottomBar = {
-            Surface(color = BirchPanel, tonalElevation = 0.dp, border = BorderStroke(0.5.dp, BirchBorder)) {
+            Surface(color = palette.card, tonalElevation = 0.dp, border = BorderStroke(0.5.dp, palette.border)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -422,15 +488,15 @@ private fun FullPlayerScreen(
                     Text(
                         "${if (sentences.isEmpty()) 0 else state.sentenceIndex.toInt() + 1}/${sentences.size}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = BirchInkMuted,
+                        color = palette.inkMuted,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = vm::previousSentence) {
-                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "上一句", tint = BirchInk)
+                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "上一句", tint = palette.ink)
                         }
                         if (state.isSynthesizing) {
                             CircularProgressIndicator(
-                                color = BirchAccent,
+                                color = palette.accent,
                                 modifier = Modifier.size(36.dp),
                                 strokeWidth = 2.5.dp,
                             )
@@ -438,8 +504,8 @@ private fun FullPlayerScreen(
                             FilledIconButton(
                                 onClick = vm::togglePlayPause,
                                 colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = BirchAccent,
-                                    contentColor = BirchBg,
+                                    containerColor = palette.accent,
+                                    contentColor = palette.onAccent,
                                 ),
                             ) {
                                 Icon(
@@ -449,7 +515,7 @@ private fun FullPlayerScreen(
                             }
                         }
                         IconButton(onClick = vm::nextSentence) {
-                            Icon(Icons.Rounded.SkipNext, contentDescription = "下一句", tint = BirchInk)
+                            Icon(Icons.Rounded.SkipNext, contentDescription = "下一句", tint = palette.ink)
                         }
                     }
                     val speed = state.settings?.defaultSpeed ?: 1.0f
@@ -465,16 +531,16 @@ private fun FullPlayerScreen(
                             vm.updateSettings { it.copy(defaultSpeed = next) }
                         },
                     ) {
-                        Text("${speed}x", color = BirchAccent, fontWeight = FontWeight.SemiBold)
+                        Text("${speed}x", color = palette.accent, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         },
     ) { padding ->
         Surface(
-            color = BirchPanel,
+            color = palette.card,
             shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(0.5.dp, BirchBorder),
+            border = BorderStroke(0.5.dp, palette.border),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
@@ -489,7 +555,7 @@ private fun FullPlayerScreen(
                 itemsIndexed(sentences) { idx, text ->
                     val active = idx.toUInt() == state.sentenceIndex
                     Surface(
-                        color = if (active) BirchAccent.copy(alpha = 0.16f) else Color.Transparent,
+                        color = if (active) palette.accent.copy(alpha = 0.16f) else Color.Transparent,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth().clickable { vm.jumpToSentence(idx.toUInt()) },
                     ) {
@@ -497,7 +563,7 @@ private fun FullPlayerScreen(
                             text = text,
                             fontSize = (state.settings?.fontSize ?: 17f).sp,
                             lineHeight = ((state.settings?.fontSize ?: 17f) * 1.6f).sp,
-                            color = if (active) BirchInk else BirchInkMuted,
+                            color = if (active) palette.ink else palette.inkMuted,
                             fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         )
@@ -508,123 +574,251 @@ private fun FullPlayerScreen(
     }
 }
 
+private data class EngineChoice(
+    val mode: TtsEngineMode,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+)
+
+private data class AppearanceChoice(
+    val mode: AppearanceMode,
+    val title: String,
+    val icon: ImageVector,
+)
+
 @Composable
-private fun SettingsTab(state: UiState, vm: LibraryViewModel) {
+private fun SettingsTab(state: UiState, palette: AppPalette, vm: LibraryViewModel) {
     val cfg = state.settings ?: return
     val engines = listOf(
-        TtsEngineMode.OFFLINE_KOKORO to "本地语音",
-        TtsEngineMode.SYSTEM to "系统语音",
-        TtsEngineMode.ONLINE_API to "在线语音",
+        EngineChoice(TtsEngineMode.OFFLINE_KOKORO, "Kokoro", "离线朗读", Icons.Rounded.GraphicEq),
+        EngineChoice(TtsEngineMode.SYSTEM, "系统语音", "无需下载", Icons.Rounded.RecordVoiceOver),
+        EngineChoice(TtsEngineMode.ONLINE_API, "在线语音", "联网合成", Icons.Rounded.Cloud),
+    )
+    val appearances = listOf(
+        AppearanceChoice(AppearanceMode.SYSTEM, "跟随系统", Icons.Rounded.Contrast),
+        AppearanceChoice(AppearanceMode.LIGHT, "浅色", Icons.Rounded.LightMode),
+        AppearanceChoice(AppearanceMode.DARK, "深色", Icons.Rounded.DarkMode),
     )
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(vertical = 12.dp),
     ) {
+        // 朗读引擎分组
         item {
-            Text("朗读引擎", style = MaterialTheme.typography.titleSmall, color = BirchInkMuted)
-        }
-        item {
-            Surface(
-                color = BirchPanel,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(0.5.dp, BirchBorder),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column {
-                    engines.forEachIndexed { idx, (mode, label) ->
-                        val selected = cfg.tts.mode == mode
-                        Surface(color = if (selected) BirchAccent.copy(alpha = 0.12f) else Color.Transparent) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { vm.updateSettings { it.copy(tts = it.tts.copy(mode = mode)) } }
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+            SettingsGroup(title = "朗读引擎", palette = palette) {
+                engines.forEachIndexed { idx, option ->
+                    val selected = cfg.tts.mode == option.mode
+                    Surface(color = if (selected) palette.accent.copy(alpha = 0.11f) else Color.Transparent) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { vm.updateSettings { it.copy(tts = it.tts.copy(mode = option.mode)) } }
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                option.icon,
+                                contentDescription = null,
+                                tint = if (selected) palette.accent else palette.inkMuted,
+                                modifier = Modifier.size(19.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    label,
-                                    color = if (selected) BirchAccent else BirchInk,
+                                    option.title,
+                                    fontSize = 15.sp,
+                                    color = if (selected) palette.accent else palette.ink,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    modifier = Modifier.weight(1f),
                                 )
-                                if (selected) {
-                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = BirchAccent)
-                                }
+                                Text(
+                                    option.subtitle,
+                                    fontSize = 12.sp,
+                                    color = palette.inkMuted,
+                                )
+                            }
+                            if (selected) {
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
                             }
                         }
-                        if (idx < engines.lastIndex) {
-                            HorizontalDivider(color = BirchBorder)
-                        }
                     }
-                    HorizontalDivider(color = BirchBorder)
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    HorizontalDivider(color = palette.border)
+                }
+
+                // 状态 + 试听合并为一行
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(color = palette.ready, shape = CircleShape, modifier = Modifier.size(7.dp)) {}
+                    Spacer(Modifier.width(8.dp))
+                    Text("已就绪", fontSize = 14.sp, color = palette.ink, fontWeight = FontWeight.Medium)
+                    state.statusBanner?.let {
+                        Spacer(Modifier.width(8.dp))
+                        Text(it, fontSize = 12.sp, color = palette.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    } ?: Spacer(Modifier.weight(1f))
+                    Surface(
+                        color = palette.accent.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(enabled = !state.isSynthesizing, onClick = vm::testVoice),
                     ) {
-                        Text("状态", color = BirchInkMuted, modifier = Modifier.weight(1f))
-                        Text("已就绪", color = BirchReady, fontWeight = FontWeight.Medium)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (state.isSynthesizing) {
+                                CircularProgressIndicator(color = palette.accent, modifier = Modifier.size(12.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(5.dp))
+                                Text("合成中", fontSize = 13.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
+                            } else {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = palette.accent, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("试听", fontSize = 13.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                     }
                 }
             }
         }
 
-        if (cfg.tts.mode == TtsEngineMode.OFFLINE_KOKORO) {
+        // 音色分组（Kokoro 模式）
+        if (cfg.tts.mode == TtsEngineMode.OFFLINE_KOKORO && state.curatedVoices.isNotEmpty()) {
             item {
-                Text("音色", style = MaterialTheme.typography.titleSmall, color = BirchInkMuted)
-            }
-            item {
-                Surface(
-                    color = BirchPanel,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(0.5.dp, BirchBorder),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column {
-                        state.curatedVoices.forEachIndexed { idx, voice ->
-                            val selected = cfg.tts.kokoroVoice == voice
+                SettingsGroup(title = "音色", palette = palette) {
+                    state.curatedVoices.forEachIndexed { idx, voice ->
+                        val selected = cfg.tts.kokoroVoice == voice
+                        Surface(color = if (selected) palette.accent.copy(alpha = 0.11f) else Color.Transparent) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { vm.updateSettings { it.copy(tts = it.tts.copy(kokoroVoice = voice)) } }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
                                     voiceDisplayName(voice),
-                                    color = if (selected) BirchAccent else BirchInk,
+                                    fontSize = 14.sp,
+                                    color = if (selected) palette.accent else palette.ink,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     modifier = Modifier.weight(1f),
                                 )
                                 if (selected) {
-                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = BirchAccent)
+                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
                                 }
                             }
-                            if (idx < state.curatedVoices.lastIndex) {
-                                HorizontalDivider(color = BirchBorder)
-                            }
+                        }
+                        if (idx < state.curatedVoices.lastIndex) {
+                            HorizontalDivider(color = palette.border)
                         }
                     }
                 }
             }
         }
 
+        // 阅读排版分组
         item {
-            Button(
-                onClick = vm::testVoice,
-                enabled = !state.isSynthesizing,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = BirchAccent,
-                    contentColor = BirchBg,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(if (state.isSynthesizing) "合成中…" else "测试发音")
+            SettingsGroup(title = "阅读排版", palette = palette) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("正文字号", fontSize = 15.sp, color = palette.ink, modifier = Modifier.weight(1f))
+                        Text("${cfg.fontSize.toInt()} pt", fontSize = 13.sp, color = palette.inkMuted)
+                    }
+                    Slider(
+                        value = cfg.fontSize,
+                        onValueChange = { v -> vm.updateSettings { it.copy(fontSize = v) } },
+                        valueRange = 14f..26f,
+                        steps = 11,
+                        colors = SliderDefaults.colors(
+                            thumbColor = palette.accent,
+                            activeTrackColor = palette.accent,
+                            inactiveTrackColor = palette.ink.copy(alpha = 0.14f),
+                        ),
+                    )
+                }
+                HorizontalDivider(color = palette.border)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("整篇阅读视图", fontSize = 15.sp, color = palette.ink, modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = cfg.readerMode,
+                        onCheckedChange = { checked -> vm.updateSettings { it.copy(readerMode = checked) } },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = palette.onAccent,
+                            checkedTrackColor = palette.accent,
+                        ),
+                    )
+                }
             }
-            state.statusBanner?.let {
-                Spacer(Modifier.height(6.dp))
-                Text(it, style = MaterialTheme.typography.bodySmall, color = BirchInkMuted)
+        }
+
+        // 外观分组
+        item {
+            SettingsGroup(title = "外观", palette = palette) {
+                appearances.forEachIndexed { idx, option ->
+                    val selected = cfg.appearance == option.mode
+                    Surface(color = if (selected) palette.accent.copy(alpha = 0.11f) else Color.Transparent) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { vm.updateSettings { it.copy(appearance = option.mode) } }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                option.icon,
+                                contentDescription = null,
+                                tint = if (selected) palette.accent else palette.inkMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                option.title,
+                                fontSize = 15.sp,
+                                color = if (selected) palette.accent else palette.ink,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (selected) {
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    if (idx < appearances.lastIndex) {
+                        HorizontalDivider(color = palette.border)
+                    }
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsGroup(
+    title: String,
+    palette: AppPalette,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            title,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = palette.inkMuted,
+            modifier = Modifier.padding(start = 6.dp),
+        )
+        Surface(
+            color = palette.card,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(0.5.dp, palette.border),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(content = content)
         }
     }
 }

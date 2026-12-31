@@ -1822,6 +1822,7 @@ data class AppSettings (
     var `fontSize`: kotlin.Float, 
     var `readerMode`: kotlin.Boolean, 
     var `defaultSpeed`: kotlin.Float, 
+    var `appearance`: AppearanceMode, 
     var `tts`: TtsConfig
 ) {
     
@@ -1837,6 +1838,7 @@ public object FfiConverterTypeAppSettings: FfiConverterRustBuffer<AppSettings> {
             FfiConverterFloat.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterFloat.read(buf),
+            FfiConverterTypeAppearanceMode.read(buf),
             FfiConverterTypeTtsConfig.read(buf),
         )
     }
@@ -1845,6 +1847,7 @@ public object FfiConverterTypeAppSettings: FfiConverterRustBuffer<AppSettings> {
             FfiConverterFloat.allocationSize(value.`fontSize`) +
             FfiConverterBoolean.allocationSize(value.`readerMode`) +
             FfiConverterFloat.allocationSize(value.`defaultSpeed`) +
+            FfiConverterTypeAppearanceMode.allocationSize(value.`appearance`) +
             FfiConverterTypeTtsConfig.allocationSize(value.`tts`)
     )
 
@@ -1852,6 +1855,7 @@ public object FfiConverterTypeAppSettings: FfiConverterRustBuffer<AppSettings> {
             FfiConverterFloat.write(value.`fontSize`, buf)
             FfiConverterBoolean.write(value.`readerMode`, buf)
             FfiConverterFloat.write(value.`defaultSpeed`, buf)
+            FfiConverterTypeAppearanceMode.write(value.`appearance`, buf)
             FfiConverterTypeTtsConfig.write(value.`tts`, buf)
     }
 }
@@ -2183,6 +2187,37 @@ public object FfiConverterTypeTtsConfig: FfiConverterRustBuffer<TtsConfig> {
             FfiConverterTypeAudioDenoiseLevel.write(value.`denoiseLevel`, buf)
     }
 }
+
+
+
+
+enum class AppearanceMode {
+    
+    SYSTEM,
+    LIGHT,
+    DARK;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAppearanceMode: FfiConverterRustBuffer<AppearanceMode> {
+    override fun read(buf: ByteBuffer) = try {
+        AppearanceMode.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: AppearanceMode) = 4UL
+
+    override fun write(value: AppearanceMode, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
 
 
 

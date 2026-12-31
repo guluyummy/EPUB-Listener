@@ -809,14 +809,16 @@ public struct AppSettings {
     public var fontSize: Float
     public var readerMode: Bool
     public var defaultSpeed: Float
+    public var appearance: AppearanceMode
     public var tts: TtsConfig
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(fontSize: Float, readerMode: Bool, defaultSpeed: Float, tts: TtsConfig) {
+    public init(fontSize: Float, readerMode: Bool, defaultSpeed: Float, appearance: AppearanceMode, tts: TtsConfig) {
         self.fontSize = fontSize
         self.readerMode = readerMode
         self.defaultSpeed = defaultSpeed
+        self.appearance = appearance
         self.tts = tts
     }
 }
@@ -837,6 +839,9 @@ extension AppSettings: Equatable, Hashable {
         if lhs.defaultSpeed != rhs.defaultSpeed {
             return false
         }
+        if lhs.appearance != rhs.appearance {
+            return false
+        }
         if lhs.tts != rhs.tts {
             return false
         }
@@ -847,6 +852,7 @@ extension AppSettings: Equatable, Hashable {
         hasher.combine(fontSize)
         hasher.combine(readerMode)
         hasher.combine(defaultSpeed)
+        hasher.combine(appearance)
         hasher.combine(tts)
     }
 }
@@ -863,6 +869,7 @@ public struct FfiConverterTypeAppSettings: FfiConverterRustBuffer {
                 fontSize: FfiConverterFloat.read(from: &buf), 
                 readerMode: FfiConverterBool.read(from: &buf), 
                 defaultSpeed: FfiConverterFloat.read(from: &buf), 
+                appearance: FfiConverterTypeAppearanceMode.read(from: &buf), 
                 tts: FfiConverterTypeTtsConfig.read(from: &buf)
         )
     }
@@ -871,6 +878,7 @@ public struct FfiConverterTypeAppSettings: FfiConverterRustBuffer {
         FfiConverterFloat.write(value.fontSize, into: &buf)
         FfiConverterBool.write(value.readerMode, into: &buf)
         FfiConverterFloat.write(value.defaultSpeed, into: &buf)
+        FfiConverterTypeAppearanceMode.write(value.appearance, into: &buf)
         FfiConverterTypeTtsConfig.write(value.tts, into: &buf)
     }
 }
@@ -1587,6 +1595,83 @@ public func FfiConverterTypeTtsConfig_lift(_ buf: RustBuffer) throws -> TtsConfi
 public func FfiConverterTypeTtsConfig_lower(_ value: TtsConfig) -> RustBuffer {
     return FfiConverterTypeTtsConfig.lower(value)
 }
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum AppearanceMode {
+    
+    case system
+    case light
+    case dark
+}
+
+
+#if compiler(>=6)
+extension AppearanceMode: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAppearanceMode: FfiConverterRustBuffer {
+    typealias SwiftType = AppearanceMode
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AppearanceMode {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .system
+        
+        case 2: return .light
+        
+        case 3: return .dark
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AppearanceMode, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .system:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .light:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .dark:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAppearanceMode_lift(_ buf: RustBuffer) throws -> AppearanceMode {
+    return try FfiConverterTypeAppearanceMode.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAppearanceMode_lower(_ value: AppearanceMode) -> RustBuffer {
+    return FfiConverterTypeAppearanceMode.lower(value)
+}
+
+
+extension AppearanceMode: Equatable, Hashable {}
+
+
+
+
+
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.

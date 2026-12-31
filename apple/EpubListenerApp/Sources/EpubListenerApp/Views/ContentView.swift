@@ -68,7 +68,7 @@ struct ContentView: View {
                 NavigationStack {
                     ReaderView(store: store, onDismiss: { showFullPlayer = false })
                 }
-                .preferredColorScheme(.light)
+                .preferredColorScheme(store.preferredColorScheme)
                 .tint(LGToken.accent)
             }
             #endif

@@ -26,7 +26,7 @@ struct EpubListenerApp: App {
         #if os(macOS)
         WindowGroup("听书") {
             ContentView(store: store)
-                .preferredColorScheme(.light)
+                .preferredColorScheme(store.preferredColorScheme)
                 .tint(LGToken.accent)
                 .frame(minWidth: 820, minHeight: 560)
         }
@@ -62,7 +62,7 @@ struct EpubListenerApp: App {
         #else
         WindowGroup("听书") {
             ContentView(store: store)
-                .preferredColorScheme(.light)
+                .preferredColorScheme(store.preferredColorScheme)
                 .tint(LGToken.accent)
         }
         #endif

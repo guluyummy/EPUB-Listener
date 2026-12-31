@@ -115,11 +115,21 @@ impl Default for TtsConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, uniffi::Enum)]
+pub enum AppearanceMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct AppSettings {
     pub font_size: f32,
     pub reader_mode: bool,
     pub default_speed: f32,
+    #[serde(default)]
+    pub appearance: AppearanceMode,
     pub tts: TtsConfig,
 }
 
@@ -129,6 +139,7 @@ impl Default for AppSettings {
             font_size: 17.0,
             reader_mode: true,
             default_speed: 1.0,
+            appearance: AppearanceMode::System,
             tts: TtsConfig::default(),
         }
     }

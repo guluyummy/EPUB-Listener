@@ -91,12 +91,12 @@ struct GlassPlayerBar: View {
         .padding(.vertical, LGToken.space2_5)
         .frame(maxWidth: 680)
         .background {
-            shape.fill(LGToken.panel.opacity(reduceTransparency ? 0.98 : 0.88))
+            shape.fill(LGToken.card.opacity(reduceTransparency ? 0.98 : 0.92))
         }
         .liquidGlassSurface(
             in: shape,
-            tint: LGToken.panel.opacity(0.45),
-            solidFallback: LGToken.panel,
+            tint: LGToken.card.opacity(0.45),
+            solidFallback: LGToken.card,
             interactive: false
         )
         .shadow(color: LGToken.inkPrimary.opacity(0.08), radius: 12, y: 4)
@@ -166,7 +166,7 @@ struct MiniPlayerBar: View {
                 .frame(height: 2.5)
             }
             .clipShape(shape)
-            .background(shape.fill(LGToken.panel.opacity(0.95)))
+            .background(shape.fill(LGToken.card.opacity(0.96)))
             .overlay(shape.strokeBorder(LGToken.cardSubtleBorder, lineWidth: 0.5))
             .shadow(color: LGToken.inkPrimary.opacity(0.08), radius: 10, y: 3)
             .contentShape(shape)

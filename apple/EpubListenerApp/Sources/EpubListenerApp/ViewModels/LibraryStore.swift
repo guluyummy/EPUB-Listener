@@ -23,6 +23,7 @@ final class LibraryStore: ObservableObject {
         fontSize: 17.0,
         readerMode: true,
         defaultSpeed: 1.0,
+        appearance: .system,
         tts: TtsConfig(
             mode: .offlineKokoro,
             provider: .openAi,
@@ -52,6 +53,14 @@ final class LibraryStore: ObservableObject {
 
     var selectedBook: Book? {
         books.first { $0.id == selectedBookId }
+    }
+
+    var preferredColorScheme: ColorScheme? {
+        switch settings.appearance {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
     }
 
     init() {
