@@ -196,11 +196,11 @@ mod tests {
         assert!(sentences[0].contains("第一章开始了"));
         assert!(sentences[0].contains("凝望山顶的微光"));
 
-        // Very long paragraphs (> 220 chars) split cleanly into <= 220-char sub-paragraphs.
+        // Very long paragraphs (> 140 chars) split cleanly into <= 140-char sub-paragraphs.
         let long_para = "清晨的薄雾笼罩着山谷，松林深处传来清脆的鸟鸣。".repeat(15);
         let chunks = split_sentences_preview(long_para);
         assert!(chunks.len() >= 2);
-        assert!(chunks.iter().all(|s| s.chars().count() <= 220));
+        assert!(chunks.iter().all(|s| s.chars().count() <= 140));
     }
 
     #[test]

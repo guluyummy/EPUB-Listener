@@ -36,7 +36,7 @@ final class AudioEnginePlayer: NSObject, AVSpeechSynthesizerDelegate, @unchecked
     private func configureAudioSessionIfNeeded() {
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .spokenAudio, options: [.allowBluetoothA2DP])
+        try? session.setCategory(.playback, mode: .spokenAudio)
         try? session.setActive(true)
         #endif
     }
@@ -44,6 +44,7 @@ final class AudioEnginePlayer: NSObject, AVSpeechSynthesizerDelegate, @unchecked
     private func setupAudioEngine() {
         engine.attach(playerNode)
         engine.attach(timePitch)
+        timePitch.bypass = true
         engine.connect(playerNode, to: timePitch, format: nil)
         engine.connect(timePitch, to: engine.mainMixerNode, format: nil)
     }
@@ -104,6 +105,7 @@ final class AudioEnginePlayer: NSObject, AVSpeechSynthesizerDelegate, @unchecked
     func setSpeed(_ speed: Float) {
         currentSpeed = max(0.5, min(2.5, speed))
         timePitch.rate = currentSpeed
+        timePitch.bypass = abs(currentSpeed - 1.0) < 0.001
     }
 
     func speakSystem(text: String, speed: Float) {
@@ -125,6 +127,7 @@ final class AudioEnginePlayer: NSObject, AVSpeechSynthesizerDelegate, @unchecked
         configureAudioSessionIfNeeded()
         currentSpeed = max(0.5, min(2.5, speed))
         timePitch.rate = currentSpeed
+        timePitch.bypass = abs(currentSpeed - 1.0) < 0.001
         isPaused = false
         activeToken &+= 1
         let token = activeToken

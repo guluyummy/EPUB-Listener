@@ -44,7 +44,7 @@
 ### 3. 离线优先 + 云端算力三引擎架构
 
 - **Kokoro（离线朗读，默认）**：内置 **Kokoro-82M v1.1 多语种模型** 与 10 款精选音色（8 款中文男女声 + 2 款英文女声），**全程零联网、原生中英混读**：
-  - **iOS 端（CoreML ANE）**：通过 `FluidAudio` 跑在 Apple Neural Engine 上；已剔除 152 MB 的 CPU `g2pw` 与 47 MB 重复 fp32 声码器，锁定高速 **fp16 声码器**，并内置 12 万词美式英文 IPA 词典（`lexicon-us-en.txt`），使单模型同音色无缝混读中英文。配合 **3 句后台滑动预合成窗口**（打开书籍即静默预合成当前句与后 2 句），点击播放近乎 0ms 秒出声。
+  - **iOS 端（CoreML ANE）**：通过 `FluidAudio` 跑在 Apple Silicon 上；已剔除 152 MB 的 CPU `g2pw`，全段使用高精度 **fp32 声码器（`KokoroVocoder_v2`）** 并旁路无损音频输出，内置 12 万词美式英文 IPA 词典与 OOV 规则兜底，配合 **3 段后台滑动预合成窗口** 实现高清通透且秒响的中英混读。
   - **Android 端（sherpa-onnx ARM64）**：通过 Rust C-API 动态加载 `libsherpa-onnx-c-api.so` + `libonnxruntime.so`，运行裁剪后的 10 音色 INT8 量化模型，内置中英双语词典并自带中文句号 `。` 防误读预处理。
 - **系统语音**：直接调用 `AVSpeechSynthesizer` / Android `TextToSpeech`，零模型加载、即点即读。
 - **在线语音**：支持 **OpenAI 兼容接口（`/v1/audio/speech`）** 与 **通义语音（DashScope）**，可无缝对接自建本地语音服务器（如 Apple Silicon Mac 上的 `mlx-audio` + Qwen3-TTS，或 Windows GPU 上的 GPT-SoVITS）。
@@ -65,7 +65,7 @@
 
 | 平台 | 状态 | 离线语音方案 | 关键配置 |
 | :--- | :--- | :--- | :--- |
-| **iOS** | ✅ 完整支持 | Kokoro-82M CoreML（fp16 ANE + 双语 IPA） | 最低 **iOS 17.0+**；`UIBackgroundModes: audio`；IPA 约 **97 MB** |
+| **iOS** | ✅ 完整支持 | Kokoro-82M CoreML（fp32 声码器 + 双语 IPA） | 最低 **iOS 17.0+**；`UIBackgroundModes: audio`；IPA 约 **99 MB** |
 | **Android** | ✅ 完整支持 | Kokoro-82M INT8（sherpa-onnx `arm64-v8a`） | 最低 **Android 8.0 (API 26)**，针对骁龙 ARM64 优化；APK 约 **171 MB** |
 | **macOS** | ✅ 支持 | Kokoro-82M CoreML / 系统语音 / 在线语音 | 原生 SwiftUI 侧栏布局，支持 `⌘O` 导入与系统菜单播控 |
 

@@ -56,7 +56,7 @@ actor KokoroCoreMLService {
                 directory: dir,
                 computeUnits: .default,
                 version: .legacy,
-                vocoderPrecision: .float16
+                vocoderPrecision: .float32
             )
             try await mgr.initialize(preloadVoices: [targetVoice])
             return mgr

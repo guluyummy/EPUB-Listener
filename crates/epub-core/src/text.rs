@@ -142,12 +142,12 @@ pub struct SentenceSplitter {
 
 impl Default for SentenceSplitter {
     fn default() -> Self {
-        // Paragraph-level synthesis chunks (~120–220 chars) for natural, cohesive prosody
-        // while staying safely within Kokoro's 512-phoneme window.
+        // Cohesive paragraph-level synthesis chunks (~80–140 chars) that stay cleanly
+        // inside a single Kokoro 510-phoneme pass for crisp pronunciation & smooth prosody.
         Self {
-            min_len: 120,
-            soft_len: 180,
-            max_len: 220,
+            min_len: 80,
+            soft_len: 115,
+            max_len: 140,
         }
     }
 }

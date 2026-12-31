@@ -45,7 +45,7 @@ An offline-first, cross-platform **audiobook & EPUB reader** built with a shared
 ### 3. Offline-First + Cloud/Local Server 3-Engine Architecture
 
 - **Kokoro (Offline, Default)**: Bundled **Kokoro-82M v1.1** with 10 curated voices (8 Mandarin + 2 English) and **native zero-network Chinese + English mixed reading**:
-  - **iOS (CoreML ANE)**: Runs on Apple Neural Engine via `FluidAudio` with fp16 vocoder, 120k-word US-English IPA lexicon + OOV rule G2P fallback (zero skipped English words), and a **3-chunk background pre-synthesis window** for instant playback.
+  - **iOS (CoreML ANE)**: Runs via `FluidAudio` using the full-precision **fp32 vocoder (`KokoroVocoder_v2`)** + bit-exact audio bypass at 1.0×, 120k-word US-English IPA lexicon + OOV rule G2P fallback (zero skipped English words), and a **3-chunk background pre-synthesis window** for crisp, instant playback.
   - **Android (sherpa-onnx ARM64)**: Dynamically loads `libsherpa-onnx-c-api.so` + `libonnxruntime.so` via Rust C-API with trimmed 10-voice INT8 weights and R8-minified APK (**110 MB**).
 - **System Voice**: Instant fallback to native `AVSpeechSynthesizer` / Android `TextToSpeech`.
 - **Online API**: Supports **OpenAI-compatible (`/v1/audio/speech`)** and **Qwen DashScope TTS**, ready to connect to a local Apple Silicon Mac running `mlx-audio` + Qwen3-TTS or a GPU server running GPT-SoVITS.
@@ -56,7 +56,7 @@ An offline-first, cross-platform **audiobook & EPUB reader** built with a shared
 
 | Platform | Status | Offline TTS Engine | Details |
 | :--- | :--- | :--- | :--- |
-| **iOS** | ✅ Full Support | Kokoro-82M CoreML (fp16 ANE + Bilingual IPA) | iOS 17.0+, `UIBackgroundModes: audio`, ~**99 MB** IPA |
+| **iOS** | ✅ Full Support | Kokoro-82M CoreML (fp32 Vocoder + Bilingual IPA) | iOS 17.0+, `UIBackgroundModes: audio`, ~**99 MB** IPA |
 | **Android** | ✅ Full Support | Kokoro-82M INT8 (`sherpa-onnx` `arm64-v8a`) | Android 8.0+ (API 26), Snapdragon ARM64, ~**110 MB** APK |
 | **macOS** | ✅ Supported | Kokoro-82M CoreML / System / Online API | Native SwiftUI split-view with `⌘O` import & menu playback controls |
 
