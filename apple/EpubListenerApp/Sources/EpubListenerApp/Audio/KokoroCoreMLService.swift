@@ -90,10 +90,10 @@ actor KokoroCoreMLService {
         let targetVoice = voice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "zf_001" : voice
         let clampedSpeed = max(0.5, min(2.0, speed))
 
-        // Split long paragraphs internally into crisp <= 45-char sub-clauses so every
-        // Kokoro BiLSTM/ALBERT pass stays in its short-utterance sweet spot (< ~160 phonemes)
-        // and never drifts into slurred articulation halfway through a paragraph.
-        let subChunks = splitIntoCrispSubChunks(text, maxChars: 45)
+        // Pack whole sentences up to 90 chars (~450-550 acoustic frames, safely below the
+        // 640-frame fp16 Vocoder threshold). Sentences <= 90 chars are NEVER split mid-sentence
+        // at commas or spaces, eliminating any intra-sentence choppiness.
+        let subChunks = splitIntoWholeSentencePacks(text, maxChars: 90)
         guard subChunks.count > 1 else {
             let tnNormalized = NemoTextNormalizer.normalize(text, language: .mandarin)
             let bilingualInput = englishG2P.phonemizeEnglishWords(in: tnNormalized)
@@ -107,7 +107,7 @@ actor KokoroCoreMLService {
             let bilingualInput = englishG2P.phonemizeEnglishWords(in: tnNormalized)
             let res = try await mgr.synthesizeDetailed(text: bilingualInput, voice: targetVoice, speed: clampedSpeed)
             sampleRate = res.sampleRate
-            let trimmed = trimSilenceEdges(res.samples, keepLeading: idx == 0)
+            let trimmed = trimAndFadeEdges(res.samples, keepLeading: idx == 0)
             combinedSamples.append(contentsOf: trimmed)
             if idx + 1 < subChunks.count {
                 let pauseSamples = Int(Double(sampleRate) * chunk.pauseSeconds)
@@ -131,7 +131,7 @@ actor KokoroCoreMLService {
         let pauseSeconds: Double
     }
 
-    private func splitIntoCrispSubChunks(_ text: String, maxChars: Int) -> [SubChunk] {
+    private func splitIntoWholeSentencePacks(_ text: String, maxChars: Int) -> [SubChunk] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count > maxChars else {
             return [SubChunk(text: trimmed, pauseSeconds: 0)]
@@ -141,8 +141,8 @@ actor KokoroCoreMLService {
         let clauseEnds: Set<Character> = ["，", ",", "、", "：", ":"]
         let closers: Set<Character> = ["”", "」", "』", "》", "）", ")", "\"", "'"]
 
-        // First break at sentence boundaries.
-        var atomic: [SubChunk] = []
+        // 1. Split strictly at full sentence boundaries.
+        var sentences: [SubChunk] = []
         var cur = ""
         let chars = Array(trimmed)
         var i = 0
@@ -156,7 +156,7 @@ actor KokoroCoreMLService {
                 }
                 let piece = cur.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !piece.isEmpty {
-                    atomic.append(SubChunk(text: piece, pauseSeconds: 0.16))
+                    sentences.append(SubChunk(text: piece, pauseSeconds: 0.12))
                 }
                 cur = ""
             }
@@ -164,31 +164,26 @@ actor KokoroCoreMLService {
         }
         let tail = cur.trimmingCharacters(in: .whitespacesAndNewlines)
         if !tail.isEmpty {
-            atomic.append(SubChunk(text: tail, pauseSeconds: 0.16))
+            sentences.append(SubChunk(text: tail, pauseSeconds: 0.12))
         }
 
-        // Break any still-long sentence at clause punctuation (or soft midpoint).
-        var refined: [SubChunk] = []
-        for item in atomic {
+        // 2. Only split a single oversized sentence (> maxChars) at a balanced comma.
+        var units: [SubChunk] = []
+        for item in sentences {
             if item.text.count <= maxChars {
-                refined.append(item)
+                units.append(item)
                 continue
             }
             var seg = ""
             let sChars = Array(item.text)
+            let halfTarget = max(45, item.text.count / 2)
             for j in 0..<sChars.count {
                 let c = sChars[j]
                 seg.append(c)
-                if clauseEnds.contains(c) && seg.count >= 16 {
+                if clauseEnds.contains(c) && seg.count >= halfTarget {
                     let p = seg.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !p.isEmpty {
-                        refined.append(SubChunk(text: p, pauseSeconds: 0.08))
-                    }
-                    seg = ""
-                } else if c == " " && seg.count >= 34 {
-                    let p = seg.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !p.isEmpty {
-                        refined.append(SubChunk(text: p, pauseSeconds: 0.04))
+                        units.append(SubChunk(text: p, pauseSeconds: 0.05))
                     }
                     seg = ""
                 } else if seg.count >= maxChars {
@@ -196,7 +191,7 @@ actor KokoroCoreMLService {
                     if !nextIsAscii {
                         let p = seg.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !p.isEmpty {
-                            refined.append(SubChunk(text: p, pauseSeconds: 0.04))
+                            units.append(SubChunk(text: p, pauseSeconds: 0.03))
                         }
                         seg = ""
                     }
@@ -204,32 +199,30 @@ actor KokoroCoreMLService {
             }
             let rem = seg.trimmingCharacters(in: .whitespacesAndNewlines)
             if !rem.isEmpty {
-                refined.append(SubChunk(text: rem, pauseSeconds: item.pauseSeconds))
-            } else if !refined.isEmpty {
-                let last = refined.removeLast()
-                refined.append(SubChunk(text: last.text, pauseSeconds: item.pauseSeconds))
+                units.append(SubChunk(text: rem, pauseSeconds: item.pauseSeconds))
+            } else if !units.isEmpty {
+                let last = units.removeLast()
+                units.append(SubChunk(text: last.text, pauseSeconds: item.pauseSeconds))
             }
         }
 
-        // Merge tiny consecutive pieces (<= 14 chars) as long as combined <= maxChars.
-        var merged: [SubChunk] = []
-        for item in refined {
-            if let last = merged.last,
-               last.text.count + item.text.count <= maxChars,
-               (last.text.count <= 14 || item.text.count <= 14) {
-                merged[merged.count - 1] = SubChunk(
+        // 3. Greedily pack consecutive whole sentences into one pass up to maxChars.
+        var packed: [SubChunk] = []
+        for item in units {
+            if let last = packed.last, last.text.count + item.text.count <= maxChars {
+                packed[packed.count - 1] = SubChunk(
                     text: last.text + item.text,
                     pauseSeconds: item.pauseSeconds
                 )
             } else {
-                merged.append(item)
+                packed.append(item)
             }
         }
-        return merged.isEmpty ? [SubChunk(text: trimmed, pauseSeconds: 0)] : merged
+        return packed.isEmpty ? [SubChunk(text: trimmed, pauseSeconds: 0)] : packed
     }
 
-    private func trimSilenceEdges(_ samples: [Float], keepLeading: Bool) -> ArraySlice<Float> {
-        guard samples.count > 480 else { return samples[...] }
+    private func trimAndFadeEdges(_ samples: [Float], keepLeading: Bool) -> [Float] {
+        guard samples.count > 480 else { return samples }
         let threshold: Float = 0.0025
         var start = 0
         if !keepLeading {
@@ -243,6 +236,18 @@ actor KokoroCoreMLService {
             end -= 1
         }
         end = min(samples.count - 1, end + 360)
-        return samples[start...end]
+        var slice = Array(samples[start...end])
+        let fadeLen = min(240, slice.count / 4) // 10 ms at 24 kHz
+        if fadeLen > 1 {
+            if !keepLeading {
+                for i in 0..<fadeLen {
+                    slice[i] *= Float(i) / Float(fadeLen)
+                }
+            }
+            for i in 0..<fadeLen {
+                slice[slice.count - 1 - i] *= Float(i) / Float(fadeLen)
+            }
+        }
+        return slice
     }
 }
